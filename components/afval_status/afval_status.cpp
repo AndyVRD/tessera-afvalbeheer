@@ -392,8 +392,10 @@ class AfvalCard : public tessera::Card {
     place(circle_, (width_ - dia_) / 2, y, dia_, dia_);
     icon_ = ui::label(circle_, icon_font, theme::INK);
     lv_obj_set_style_text_align(icon_, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_transform_zoom(icon_, 384, 0);  // 150% — details dialog only
     inside(circle_, icon_, dia_, ui::line_height(icon_font));
+    lv_obj_set_style_transform_pivot_x(icon_, dia_ / 2, 0);
+    lv_obj_set_style_transform_pivot_y(icon_, ui::line_height(icon_font) / 2, 0);
+    lv_obj_set_style_transform_zoom(icon_, 384, 0);
     y += dia_ + gap_;
 
     day_ = ui::label(c.parent, Font::HEADLINE, theme::INK);
