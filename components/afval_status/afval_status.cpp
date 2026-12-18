@@ -483,7 +483,11 @@ class AfvalCard : public tessera::Card {
     const lv_color_t fill = colored ? ui::card_color(card_of(color)) : ui::color(theme::TRACK);
     lv_obj_set_style_bg_color(circle_, fill, 0);
     set_bg_opa(circle_, LV_OPA_COVER);
-    ui::set_color(icon_, colored ? theme::INK : theme::MUTED);
+    if (colored) {
+      paint(icon_, color, false);
+    } else {
+      ui::set_color(icon_, theme::MUTED);
+    }
     ui::set_text(icon_, ui::icon(icon));
 
     ui::set_text(day_, known ? day : plugin_->text(wrong_ ? "wrong" : have_state_ ? "unavailable" : "choose"));
