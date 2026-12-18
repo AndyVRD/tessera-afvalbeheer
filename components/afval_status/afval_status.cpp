@@ -173,7 +173,7 @@ class NextTile : public tessera::Tile {
     // own name is the first to go when there is no room for it.
     const int min_dia = ui::line_height(Font::ICON_SMALL) + ui::px(8);
     auto text_height = [this]() {
-      return (show_name_ ? ui::line_height(Font::BODY_LARGE) : 0) + (show_type_ ? ui::line_height(type_font_) : 0) +
+      return (show_name_ ? ui::line_height(Font::TITLE) : 0) + (show_type_ ? ui::line_height(type_font_) : 0) +
              ui::line_height(day_font_);
     };
     auto fits = [&]() { return wide_ ? text_height() <= height_ : min_dia + ui::px(6) + text_height() <= height_; };
@@ -184,7 +184,7 @@ class NextTile : public tessera::Tile {
     };
     while (!fits() && (type_font_ != Font::BODY || day_font_ != Font::TITLE)) step_down();
     if (!fits() && show_name_) show_name_ = false;
-    const int name_h = ui::line_height(Font::BODY_LARGE);
+    const int name_h = ui::line_height(Font::TITLE);
     const int type_h = ui::line_height(type_font_);
     const int day_h = ui::line_height(day_font_);
     const int text_h = (show_name_ ? name_h : 0) + (show_type_ ? type_h : 0) + day_h;
@@ -199,7 +199,7 @@ class NextTile : public tessera::Tile {
     lv_obj_set_style_radius(circle_, LV_RADIUS_CIRCLE, 0);
     icon_ = ui::label(circle_, icon_font, theme::MUTED);
     lv_obj_set_style_text_align(icon_, LV_TEXT_ALIGN_CENTER, 0);
-    name_ = ui::label(c.parent, Font::BODY_LARGE, theme::INK);
+    name_ = ui::label(c.parent, Font::TITLE, theme::INK);
     type_ = ui::label(c.parent, type_font_, large_text_ ? theme::INK_SOFT : theme::MUTED);
     day_ = ui::label(c.parent, day_font_, theme::INK);
 
