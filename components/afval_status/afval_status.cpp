@@ -262,7 +262,7 @@ class NextTile : public tessera::Tile {
       ui::set_color(icon_, theme::MUTED);
       if (show_name_) {
         ui::set_text(name_, name_text_);
-        ui::set_color(name_, theme::WHITE);
+        lv_obj_set_style_text_color(name_, lv_color_white(), 0);
       }
       if (show_type_) ui::set_text(type_, "");
       ui::set_text(day_, plugin_->text(wrong_ ? "wrong" : have_state_ ? "unavailable" : "choose"));
@@ -292,21 +292,21 @@ class NextTile : public tessera::Tile {
       ui::set_fill(circle_, Tone::NORMAL, theme::INK);
       set_bg_opa(circle_, LV_OPA_10);
       ui::set_color(icon_, theme::INK);
-      if (show_name_) ui::set_color(name_, theme::WHITE);
+      if (show_name_) lv_obj_set_style_text_color(name_, lv_color_white(), 0);
       if (show_type_) ui::set_color(type_, theme::SLATE);
       ui::set_color(day_, theme::INK);
     } else if (colored) {
       paint(circle_, color, true);
       set_bg_opa(circle_, LV_OPA_20);
       paint(icon_, color, false);
-      if (show_name_) ui::set_color(name_, theme::WHITE);
+      if (show_name_) lv_obj_set_style_text_color(name_, lv_color_white(), 0);
       if (show_type_) ui::set_color(type_, large_text_ ? theme::INK_SOFT : theme::MUTED);
       ui::set_color(day_, theme::INK);
     } else {
       ui::set_fill(circle_, Tone::NORMAL, theme::TRACK);
       set_bg_opa(circle_, LV_OPA_60);
       ui::set_color(icon_, theme::MUTED);
-      if (show_name_) ui::set_color(name_, theme::WHITE);
+      if (show_name_) lv_obj_set_style_text_color(name_, lv_color_white(), 0);
       if (show_type_) ui::set_color(type_, large_text_ ? theme::INK_SOFT : theme::MUTED);
       ui::set_color(day_, theme::INK);
     }
