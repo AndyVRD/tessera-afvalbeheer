@@ -1,12 +1,17 @@
 {
-  "_meta": { "name": "Nederlands" },
+  "_meta": {
+    "name": "Nederlands"
+  },
   "screen": {
     "title": "Afvalophaling",
     "next_collection": "Volgende ophaling:",
     "choose": "Kies een sensor",
     "unavailable": "Niet beschikbaar",
     "wrong": "Kies een andere sensor",
-    "none": "Geen ophaling"
+    "none": "Geen ophaling",
+    "next": "Volgende ophaling",
+    "date": "Datum",
+    "type": "Afvalsoort"
   },
   "app": {
     "name": "Afvalstatus",
@@ -36,6 +41,7 @@
     "color_yellow": "Geel",
     "color_red": "Rood",
     "color_purple": "Paars",
-    "color_grey": "Grijs (geen)"
+    "color_grey": "Grijs (geen)",
+    "card_name": "Ophaaldetails"
   }
 }

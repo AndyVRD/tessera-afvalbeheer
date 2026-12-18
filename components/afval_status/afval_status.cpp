@@ -148,11 +148,13 @@ static void inside(lv_obj_t *circle, lv_obj_t *label, int w, int h) {
 // whole card takes the colour when the tile says so.
 class NextTile : public tessera::Tile {
  public:
-  explicit NextTile(const tessera::Plugin *plugin) : plugin_(plugin) {}
+  explicit NextTile(AfvalStatus *plugin) : plugin_(plugin) {}
 
   void create(const tessera::TileContext &c) override {
     width_ = c.width;
     height_ = c.height;
+    entity_ = c.entity ? c.entity : "";
+    tile_ = c.tile;
     tint_ = c.options["tint"] | true;
     show_type_ = c.options["show_type"] | true;
     color_paper_ = color_by_id(c.options["color_paper"] | "brown", Color::BROWN);
@@ -248,6 +250,14 @@ class NextTile : public tessera::Tile {
 
   void on_theme() override { paint_now(); }
 
+  // A tap opens the details card, in the colours of this tile.
+  void on_tap() override {
+    plugin_->look_paper = static_cast<uint8_t>(color_paper_);
+    plugin_->look_organic = static_cast<uint8_t>(color_organic_);
+    plugin_->look_rest = static_cast<uint8_t>(color_rest_);
+    tessera::open_card(plugin_->plugin_id(), "afval", entity_, tile_);
+  }
+
  private:
   void paint_now() {
     const std::string s = state_text_;
@@ -327,7 +337,9 @@ class NextTile : public tessera::Tile {
   // The width the words have: beside the circle on a wide tile, the whole tile else.
   int text_room() const { return wide_ ? width_ - dia_ - ui::px(12) : width_; }
 
-  const tessera::Plugin *plugin_;
+  AfvalStatus *plugin_;
+  std::string entity_;
+  int tile_ = -1;
   int width_ = 0, height_ = 0, dia_ = 0;
   bool wide_ = false, tint_ = true, show_type_ = true, large_text_ = false, have_state_ = false, wrong_ = false, show_name_ = false;
   Color color_paper_ = Color::BROWN, color_organic_ = Color::GREEN, color_rest_ = Color::BLUE;
@@ -336,8 +348,187 @@ class NextTile : public tessera::Tile {
   lv_obj_t *circle_{}, *icon_{}, *name_{}, *type_{}, *day_{};
 };
 
+// ---- The card -----------------------------------------------------------------------------------------------------
+
+// The details of the next collection, opened by a tap on the tile: the waste type's icon in a disc of the colour the tile
+// has, the day large, a pill with the waste type, and the two facts under a line. What does not fit the height goes: the
+// facts first, then the pill.
+class AfvalCard : public tessera::Card {
+ public:
+  explicit AfvalCard(AfvalStatus *plugin) : plugin_(plugin) {}
+
+  void open(const tessera::CardContext &c) override {
+    width_ = c.width;
+    height_ = c.height;
+    color_paper_ = static_cast<Color>(plugin_->look_paper);
+    color_organic_ = static_cast<Color>(plugin_->look_organic);
+    color_rest_ = static_cast<Color>(plugin_->look_rest);
+
+    pad_ = ui::px(16);
+    inner_ = std::max(1, width_ - 2 * pad_);
+    gap_ = ui::px(10);
+    day_h_ = ui::line_height(Font::HEADLINE);
+    cap_h_ = ui::line_height(Font::BODY);
+    pill_h_ = ui::line_height(Font::BODY_LARGE) + ui::px(14);
+    row_h_ = ui::line_height(Font::BODY_LARGE) + ui::px(18);
+    const int min_dia = ui::mm(12);
+    dia_ = ui::mm(24);
+    show_rows_ = true;
+    show_pill_ = true;
+    auto total = [this]() {
+      return dia_ + gap_ + day_h_ + cap_h_ + (show_pill_ ? gap_ + pill_h_ : 0) +
+             (show_rows_ ? 2 * gap_ + 1 + 2 * row_h_ : 0);
+    };
+    if (total() > height_) show_rows_ = false;
+    if (total() > height_) dia_ = std::max(min_dia, dia_ - (total() - height_));
+    if (total() > height_) show_pill_ = false;
+    if (total() > height_) dia_ = std::max(min_dia, dia_ - (total() - height_));
+    const int icon_pad = ui::px(16);
+    const Font icon_font = dia_ >= ui::line_height(Font::ICON) + icon_pad ? Font::ICON : Font::ICON_SMALL;
+
+    int y = std::max(0, (height_ - total()) / 2);
+    circle_ = ui::block(c.parent, theme::TRACK);
+    lv_obj_set_style_radius(circle_, LV_RADIUS_CIRCLE, 0);
+    place(circle_, (width_ - dia_) / 2, y, dia_, dia_);
+    icon_ = ui::label(circle_, icon_font, theme::INK);
+    lv_obj_set_style_text_align(icon_, LV_TEXT_ALIGN_CENTER, 0);
+    inside(circle_, icon_, dia_, ui::line_height(icon_font));
+    y += dia_ + gap_;
+
+    day_ = ui::label(c.parent, Font::HEADLINE, theme::INK);
+    lv_obj_set_style_text_align(day_, LV_TEXT_ALIGN_CENTER, 0);
+    place(day_, pad_, y, inner_, day_h_);
+    y += day_h_;
+    cap_ = ui::label(c.parent, Font::BODY, theme::MUTED);
+    lv_obj_set_style_text_align(cap_, LV_TEXT_ALIGN_CENTER, 0);
+    place(cap_, pad_, y, inner_, cap_h_);
+    y += cap_h_;
+
+    pill_ = ui::block(c.parent, theme::TRACK);
+    lv_obj_set_style_radius(pill_, LV_RADIUS_CIRCLE, 0);
+    pill_text_ = ui::label(pill_, Font::BODY_LARGE, theme::INK);
+    lv_obj_set_style_text_align(pill_text_, LV_TEXT_ALIGN_CENTER, 0);
+    pill_y_ = y + gap_;
+    y = pill_y_ + pill_h_;
+    if (!show_pill_) {
+      place(pill_, 0, 0, 1, 1);
+      lv_obj_add_flag(pill_, LV_OBJ_FLAG_HIDDEN);
+      y = pill_y_ - gap_;
+    }
+
+    rule_ = ui::block(c.parent, theme::TRACK);
+    lv_obj_set_style_radius(rule_, 0, 0);
+    date_key_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
+    date_val_ = ui::label(c.parent, Font::TITLE, theme::INK);
+    type_key_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
+    type_val_ = ui::label(c.parent, Font::TITLE, theme::INK);
+    lv_obj_set_style_text_align(date_val_, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_align(type_val_, LV_TEXT_ALIGN_RIGHT, 0);
+    ui::set_text(date_key_, plugin_->text("date"));
+    ui::set_text(type_key_, plugin_->text("type"));
+    ui::set_text(cap_, plugin_->text("next"));
+    key_w_ = std::max(ui::text_width(plugin_->text("date"), Font::BODY_LARGE),
+                      ui::text_width(plugin_->text("type"), Font::BODY_LARGE)) + ui::px(16);
+    if (show_rows_) {
+      const int ry = y + gap_;
+      place(rule_, pad_, ry, inner_, 1);
+      const int r1 = ry + 1 + gap_;
+      const int r2 = r1 + row_h_;
+      const int key_h = ui::line_height(Font::BODY_LARGE), val_h = ui::line_height(Font::TITLE);
+      place(date_key_, pad_, r1 + (row_h_ - key_h) / 2, key_w_, key_h);
+      place(date_val_, pad_ + key_w_, r1 + (row_h_ - val_h) / 2, inner_ - key_w_, val_h);
+      place(type_key_, pad_, r2 + (row_h_ - key_h) / 2, key_w_, key_h);
+      place(type_val_, pad_ + key_w_, r2 + (row_h_ - val_h) / 2, inner_ - key_w_, val_h);
+    } else {
+      for (lv_obj_t *o : {rule_, date_key_, date_val_, type_key_, type_val_}) {
+        place(o, 0, 0, 1, 1);
+        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+      }
+    }
+    paint_now();
+  }
+
+  void on_state(JsonObjectConst data) override {
+    snprintf(state_text_, sizeof state_text_, "%s", data["state"] | "");
+    have_state_ = !data["state"].isNull();
+    JsonObjectConst a = data["attributes"];
+    snprintf(day_text_, sizeof day_text_, "%s", a["day"] | "");
+    snprintf(types_text_, sizeof types_text_, "%s", a["types"] | "");
+    wrong_ = strcmp(data["wait"] | "", "wrong_entity") == 0;
+    paint_now();
+  }
+
+  void on_theme() override { paint_now(); }
+
+ private:
+  void paint_now() {
+    const std::string s = state_text_;
+    const bool known = have_state_ && !wrong_ && s != "unavailable" && s != "unknown" && !s.empty();
+    const char *day = day_text_[0] ? day_text_ : state_text_;
+    const bool has_types = types_text_[0];
+
+    Color color = Color::GREY;
+    uint32_t icon = ICON_REST;
+    if (known && has_types) {
+      switch (classify(types_text_)) {
+        case Waste::PAPER: color = color_paper_; icon = ICON_PAPER; break;
+        case Waste::ORGANIC: color = color_organic_; icon = ICON_ORGANIC; break;
+        case Waste::REST: color = color_rest_; icon = ICON_REST; break;
+        default: break;
+      }
+    }
+    // The disc and the pill wear the colour the tile's card has: the screen's own card colour for it, as the card's
+    // surface, so the dialog and the tile look like one thing.
+    const bool colored = color != Color::GREY;
+    const lv_color_t fill = colored ? ui::card_color(card_of(color)) : ui::color(theme::TRACK);
+    lv_obj_set_style_bg_color(circle_, fill, 0);
+    set_bg_opa(circle_, LV_OPA_COVER);
+    ui::set_color(icon_, colored ? theme::INK : theme::MUTED);
+    ui::set_text(icon_, ui::icon(icon));
+
+    ui::set_text(day_, known ? day : plugin_->text(wrong_ ? "wrong" : have_state_ ? "unavailable" : "choose"));
+    ui::set_font(day_, fitting(known ? day : plugin_->text("unavailable"), inner_, Font::HEADLINE, Font::BODY_LARGE));
+    ui::set_color(day_, known ? theme::INK : theme::MUTED);
+    ui::set_text(cap_, known ? plugin_->text("next") : "");
+
+    const char *type_shown = known && has_types ? types_text_ : plugin_->text("none");
+    if (show_pill_) {
+      const bool pill_on = known && has_types;
+      if (pill_on) lv_obj_remove_flag(pill_, LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(pill_, LV_OBJ_FLAG_HIDDEN);
+      const Font pf = fitting(type_shown, inner_ - ui::px(28), Font::BODY_LARGE, Font::BODY);
+      ui::set_font(pill_text_, pf);
+      ui::set_text(pill_text_, type_shown);
+      const int pw = std::min(inner_, ui::text_width(type_shown, pf) + ui::px(28));
+      place(pill_, (width_ - pw) / 2, pill_y_, pw, pill_h_);
+      inside(pill_, pill_text_, pw, ui::line_height(pf));
+      lv_obj_set_style_bg_color(pill_, fill, 0);
+      set_bg_opa(pill_, LV_OPA_COVER);
+      ui::set_color(pill_text_, colored ? theme::INK : theme::MUTED);
+    }
+    if (show_rows_) {
+      const int room = inner_ - key_w_;
+      ui::set_font(date_val_, fitting(known ? day : "-", room, Font::TITLE, Font::BODY));
+      ui::set_text(date_val_, known ? day : "-");
+      ui::set_font(type_val_, fitting(type_shown, room, Font::TITLE, Font::BODY));
+      ui::set_text(type_val_, known ? type_shown : "-");
+      lv_obj_set_style_bg_color(rule_, ui::color(theme::TRACK), 0);
+    }
+  }
+
+  AfvalStatus *plugin_;
+  int width_ = 0, height_ = 0, pad_ = 0, inner_ = 0, gap_ = 0, dia_ = 0, key_w_ = 0, pill_y_ = 0;
+  int day_h_ = 0, cap_h_ = 0, pill_h_ = 0, row_h_ = 0;
+  bool show_rows_ = true, show_pill_ = true, have_state_ = false, wrong_ = false;
+  Color color_paper_ = Color::BROWN, color_organic_ = Color::GREEN, color_rest_ = Color::BLUE;
+  char state_text_[64]{}, day_text_[64]{}, types_text_[64]{};
+  lv_obj_t *circle_{}, *icon_{}, *day_{}, *cap_{}, *pill_{}, *pill_text_{}, *rule_{};
+  lv_obj_t *date_key_{}, *date_val_{}, *type_key_{}, *type_val_{};
+};
+
 void AfvalStatus::setup() {
   add_tile("next", [this]() { return new NextTile(this); });
+  add_card("afval", [this]() { return new AfvalCard(this); });
 }
 
 }  // namespace esphome::afval_status
