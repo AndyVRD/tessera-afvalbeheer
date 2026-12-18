@@ -2,6 +2,7 @@
   "_meta": { "name": "English" },
   "screen": {
     "title": "Waste collection",
+    "next_collection": "Next collection:",
     "choose": "Choose a sensor",
     "unavailable": "Unavailable",
     "wrong": "Choose another sensor",

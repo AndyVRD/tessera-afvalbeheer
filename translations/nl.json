@@ -2,6 +2,7 @@
   "_meta": { "name": "Nederlands" },
   "screen": {
     "title": "Afvalophaling",
+    "next_collection": "Volgende ophaling:",
     "choose": "Kies een sensor",
     "unavailable": "Niet beschikbaar",
     "wrong": "Kies een andere sensor",

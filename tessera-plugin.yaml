@@ -2,7 +2,7 @@
 # It reads the sensor of the Afvalbeheer integration, such as sensor.limburg_net_eerstvolgende. Every field is
 # explained in docs/MANIFEST.md of tessera-plugins.
 id: afval_status
-version: 0.1.1
+version: 0.1.2
 # 0.26: the card's own colour (ui::set_card_color), options in a group.
 api: "0.26"
 icon: recycle

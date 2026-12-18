@@ -318,8 +318,10 @@ class NextTile : public tessera::Tile {
       ui::set_font(type_, fitting(types_text_, text_room(), type_font_, Font::BODY));
       ui::set_text(type_, has_types ? types_text_ : plugin_->text("none"));
     }
-    ui::set_font(day_, fitting(day, text_room(), day_font_, Font::BODY_LARGE));
-    ui::set_text(day_, day);
+    char day_display[128];
+    snprintf(day_display, sizeof(day_display), "%s %s", plugin_->text("next_collection"), day);
+    ui::set_font(day_, fitting(day_display, text_room(), day_font_, Font::BODY_LARGE));
+    ui::set_text(day_, day_display);
   }
 
   // The width the words have: beside the circle on a wide tile, the whole tile else.
