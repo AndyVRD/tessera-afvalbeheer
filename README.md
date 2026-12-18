@@ -1,3 +1,5 @@
+<img width="1280" height="720" alt="store" src="https://github.com/user-attachments/assets/ecb686e7-523b-4ef5-a071-604bd2c933a2" />
+
 # Waste status
 
 The next waste collection as a status tile: a circle with an icon, the waste type and the day ("Tomorrow"). The icon and
