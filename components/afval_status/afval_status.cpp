@@ -301,7 +301,7 @@ class NextTile : public tessera::Tile {
     if (full) {
       ui::set_fill(circle_, Tone::NORMAL, theme::INK);
       set_bg_opa(circle_, LV_OPA_10);
-      ui::set_color(icon_, theme::INK);
+      paint(icon_, color, false);
       if (show_name_) lv_obj_set_style_text_color(name_, lv_color_white(), 0);
       if (show_type_) ui::set_color(type_, theme::SLATE);
       ui::set_color(day_, theme::INK);
@@ -392,6 +392,7 @@ class AfvalCard : public tessera::Card {
     place(circle_, (width_ - dia_) / 2, y, dia_, dia_);
     icon_ = ui::label(circle_, icon_font, theme::INK);
     lv_obj_set_style_text_align(icon_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_transform_zoom(icon_, 384, 0);  // 150% — details dialog only
     inside(circle_, icon_, dia_, ui::line_height(icon_font));
     y += dia_ + gap_;
 
