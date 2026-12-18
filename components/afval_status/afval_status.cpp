@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace esphome::afval_status {
 
@@ -142,9 +143,9 @@ static void inside(lv_obj_t *circle, lv_obj_t *label, int w, int h) {
 
 // ---- The tile -----------------------------------------------------------------------------------------------------
 
-// The next collection: its icon in a circle of the waste type's colour, the waste type, and the day. Square or tall,
-// the circle above and the words under it; wide, the circle at the left and the words beside it. The whole card takes
-// the colour when the tile says so.
+// The next collection: its icon in a circle of the waste type's colour, the tile's name, the waste type and the day.
+// Square or tall, the circle above and the words under it; wide, the circle at the left and the words beside it. The
+// whole card takes the colour when the tile says so.
 class NextTile : public tessera::Tile {
  public:
   explicit NextTile(const tessera::Plugin *plugin) : plugin_(plugin) {}
@@ -164,20 +165,29 @@ class NextTile : public tessera::Tile {
       default: type_font_ = Font::BODY; day_font_ = Font::TITLE; break;
     }
     large_text_ = size != Size::NORMAL;
+    snprintf(name_text_, sizeof name_text_, "%s", c.name ? c.name : "");
+    show_name_ = name_text_[0] != 0;
 
     wide_ = width_ >= height_ * 3 / 2;
-    // A larger text size on a small tile steps down until the words and the smallest circle fit its height.
+    // A larger text size on a small tile steps down until the words and the smallest circle fit its height. The tile's
+    // own name is the first to go when there is no room for it.
     const int min_dia = ui::line_height(Font::ICON_SMALL) + ui::px(8);
-    auto text_height = [this]() { return (show_type_ ? ui::line_height(type_font_) : 0) + ui::line_height(day_font_); };
+    auto text_height = [this]() {
+      return (show_name_ ? ui::line_height(Font::BODY) : 0) + (show_type_ ? ui::line_height(type_font_) : 0) +
+             ui::line_height(day_font_);
+    };
     auto fits = [&]() { return wide_ ? text_height() <= height_ : min_dia + ui::px(6) + text_height() <= height_; };
-    while (!fits() && (type_font_ != Font::BODY || day_font_ != Font::TITLE)) {
+    auto step_down = [this]() {
       if (day_font_ == Font::HEADLINE) day_font_ = Font::TITLE;
       else if (type_font_ == Font::TITLE) type_font_ = Font::BODY_LARGE;
       else type_font_ = Font::BODY;
-    }
+    };
+    while (!fits() && (type_font_ != Font::BODY || day_font_ != Font::TITLE)) step_down();
+    if (!fits() && show_name_) show_name_ = false;
+    const int name_h = ui::line_height(Font::BODY);
     const int type_h = ui::line_height(type_font_);
     const int day_h = ui::line_height(day_font_);
-    const int text_h = (show_type_ ? type_h : 0) + day_h;
+    const int text_h = (show_name_ ? name_h : 0) + (show_type_ ? type_h : 0) + day_h;
     if (wide_) dia_ = std::min({ui::mm(14), height_ - ui::px(8), width_ / 3});
     else dia_ = std::min({ui::mm(16), width_ - ui::px(8), height_ - text_h - ui::px(8)});
     dia_ = std::max(dia_, ui::line_height(Font::ICON_SMALL) + ui::px(8));
@@ -189,31 +199,39 @@ class NextTile : public tessera::Tile {
     lv_obj_set_style_radius(circle_, LV_RADIUS_CIRCLE, 0);
     icon_ = ui::label(circle_, icon_font, theme::MUTED);
     lv_obj_set_style_text_align(icon_, LV_TEXT_ALIGN_CENTER, 0);
+    name_ = ui::label(c.parent, Font::BODY, theme::MUTED);
     type_ = ui::label(c.parent, type_font_, large_text_ ? theme::INK_SOFT : theme::MUTED);
     day_ = ui::label(c.parent, day_font_, theme::INK);
 
+    const int shown_name_h = show_name_ ? name_h : 0;
+    const int shown_type_h = show_type_ ? type_h : 0;
     if (wide_) {
       const int cy = height_ / 2;
       place(circle_, 0, cy - dia_ / 2, dia_, dia_);
       inside(circle_, icon_, dia_, ih);
       const int x = dia_ + ui::px(12), w = width_ - x, top = cy - text_h / 2;
-      place(type_, x, top, w, type_h);
-      place(day_, x, top + (show_type_ ? type_h : 0), w, day_h);
+      place(name_, x, top, w, name_h);
+      place(type_, x, top + shown_name_h, w, type_h);
+      place(day_, x, top + shown_name_h + shown_type_h, w, day_h);
     } else {
       const int gap = ui::px(6);
       const int top = std::max(0, (height_ - dia_ - gap - text_h) / 2);
       place(circle_, (width_ - dia_) / 2, top, dia_, dia_);
       inside(circle_, icon_, dia_, ih);
+      lv_obj_set_style_text_align(name_, LV_TEXT_ALIGN_CENTER, 0);
       lv_obj_set_style_text_align(type_, LV_TEXT_ALIGN_CENTER, 0);
       lv_obj_set_style_text_align(day_, LV_TEXT_ALIGN_CENTER, 0);
-      place(type_, 0, top + dia_ + gap, width_, type_h);
-      place(day_, 0, top + dia_ + gap + (show_type_ ? type_h : 0), width_, day_h);
+      const int y = top + dia_ + gap;
+      place(name_, 0, y, width_, name_h);
+      place(type_, 0, y + shown_name_h, width_, type_h);
+      place(day_, 0, y + shown_name_h + shown_type_h, width_, day_h);
     }
     // A label the tile does not show is hidden and kept inside the tile: none of its room lies outside.
-    if (!show_type_) {
-      ui::set_text(type_, "");
-      place(type_, 0, 0, 1, 1);
-      lv_obj_add_flag(type_, LV_OBJ_FLAG_HIDDEN);
+    for (auto [label, shown] : {std::pair{name_, show_name_}, std::pair{type_, show_type_}}) {
+      if (shown) continue;
+      ui::set_text(label, "");
+      place(label, 0, 0, 1, 1);
+      lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
     }
     paint_now();
   }
@@ -242,6 +260,10 @@ class NextTile : public tessera::Tile {
       set_bg_opa(circle_, LV_OPA_60);
       ui::set_text(icon_, ui::icon(ICON_REST));
       ui::set_color(icon_, theme::MUTED);
+      if (show_name_) {
+        ui::set_text(name_, name_text_);
+        ui::set_color(name_, theme::MUTED);
+      }
       if (show_type_) ui::set_text(type_, "");
       ui::set_text(day_, plugin_->text(wrong_ ? "wrong" : have_state_ ? "unavailable" : "choose"));
       ui::set_color(day_, theme::MUTED);
@@ -270,22 +292,26 @@ class NextTile : public tessera::Tile {
       ui::set_fill(circle_, Tone::NORMAL, theme::INK);
       set_bg_opa(circle_, LV_OPA_10);
       ui::set_color(icon_, theme::INK);
+      if (show_name_) ui::set_color(name_, theme::SLATE);
       if (show_type_) ui::set_color(type_, theme::SLATE);
       ui::set_color(day_, theme::INK);
     } else if (colored) {
       paint(circle_, color, true);
       set_bg_opa(circle_, LV_OPA_20);
       paint(icon_, color, false);
+      if (show_name_) ui::set_color(name_, theme::MUTED);
       if (show_type_) ui::set_color(type_, large_text_ ? theme::INK_SOFT : theme::MUTED);
       ui::set_color(day_, theme::INK);
     } else {
       ui::set_fill(circle_, Tone::NORMAL, theme::TRACK);
       set_bg_opa(circle_, LV_OPA_60);
       ui::set_color(icon_, theme::MUTED);
+      if (show_name_) ui::set_color(name_, theme::MUTED);
       if (show_type_) ui::set_color(type_, large_text_ ? theme::INK_SOFT : theme::MUTED);
       ui::set_color(day_, theme::INK);
     }
     ui::set_text(icon_, ui::icon(icon));
+    if (show_name_) ui::set_text(name_, name_text_);
 
     // A long word (the rest group's four types) steps down a size on a narrow tile rather than being cut at once.
     if (show_type_) {
@@ -301,11 +327,11 @@ class NextTile : public tessera::Tile {
 
   const tessera::Plugin *plugin_;
   int width_ = 0, height_ = 0, dia_ = 0;
-  bool wide_ = false, tint_ = true, show_type_ = true, large_text_ = false, have_state_ = false, wrong_ = false;
+  bool wide_ = false, tint_ = true, show_type_ = true, large_text_ = false, have_state_ = false, wrong_ = false, show_name_ = false;
   Color color_paper_ = Color::BROWN, color_organic_ = Color::GREEN, color_rest_ = Color::BLUE;
   Font type_font_ = Font::BODY, day_font_ = Font::TITLE;
-  char state_text_[64]{}, day_text_[64]{}, types_text_[64]{};
-  lv_obj_t *circle_{}, *icon_{}, *type_{}, *day_{};
+  char state_text_[64]{}, day_text_[64]{}, types_text_[64]{}, name_text_[64]{};
+  lv_obj_t *circle_{}, *icon_{}, *name_{}, *type_{}, *day_{};
 };
 
 void AfvalStatus::setup() {
