@@ -1,0 +1,27 @@
+# What tools/preview.py and the picture on the Plugins page show (docs/PREVIEW.md): made-up sensors of the
+# Afvalbeheer integration, one for each waste type.
+tiles:
+  - { tile: next, name: Afval, entity: sensor.afval_gft, sizes: [1x1, 2x1, 2x2, 4x2] }
+  - { tile: next, name: Afval, entity: sensor.afval_papier, sizes: [1x1, 2x1, 2x2] }
+  - { tile: next, name: Afval, entity: sensor.afval_rest, sizes: [1x1, 2x1, 2x2] }
+  - { tile: next, name: Afval, entity: sensor.afval_papier, sizes: [2x1], options: { tint: false } }
+  - { tile: next, name: Afval, entity: sensor.afval_rest, sizes: [1x1, 2x1], options: { tint: false, text_size: large } }
+  - { tile: next, name: Afval, entity: sensor.afval_onbekend, sizes: [2x1] }
+  - { tile: next, name: Afval, entity: sensor.afval_weg, sizes: [2x1] }
+
+states:
+  sensor.afval_gft:
+    state: Morgen
+    attributes: { Upcoming_day: Morgen, Upcoming_waste_types: GFT }
+  sensor.afval_papier:
+    state: Donderdag
+    attributes: { Upcoming_day: Donderdag, Upcoming_waste_types: Papier }
+  sensor.afval_rest:
+    state: Vandaag
+    attributes: { Upcoming_day: Vandaag, Upcoming_waste_types: "Keukenafval, PMD, Restafval, Tuinafval" }
+  sensor.afval_onbekend:
+    state: Vrijdag
+    attributes: { Upcoming_day: Vrijdag, Upcoming_waste_types: Glas }
+  sensor.afval_weg:
+    state: unavailable
+    attributes: {}

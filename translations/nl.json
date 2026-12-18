@@ -1,0 +1,40 @@
+{
+  "_meta": { "name": "Nederlands" },
+  "screen": {
+    "title": "Afvalophaling",
+    "choose": "Kies een sensor",
+    "unavailable": "Niet beschikbaar",
+    "wrong": "Kies een andere sensor",
+    "none": "Geen ophaling"
+  },
+  "app": {
+    "name": "Afvalstatus",
+    "summary": "De eerstvolgende afvalophaling als statustegel, met een icoon en kleur per afvalsoort.",
+    "tile_name": "Eerstvolgende ophaling",
+    "tile_example": "Morgen · Papier",
+    "tint": "Tegel inkleuren",
+    "tint_hint": "De hele tegel krijgt de kleur van de afvalsoort. Uit: een gewone tegel met gekleurde cirkel en icoon.",
+    "show_type": "Afvalsoort tonen",
+    "show_type_hint": "De afvalsoort boven de dag. Uit: alleen het icoon en de dag.",
+    "text_size": "Tekstgrootte",
+    "text_size_hint": "Grotere tekst voor een groot scherm of om van ver te lezen. Een lang woord wordt toch kleiner om te passen.",
+    "size_normal": "Normaal",
+    "size_large": "Groot",
+    "size_xlarge": "Extra groot",
+    "group_colors": "Kleuren per afvalsoort",
+    "color_paper": "Papier",
+    "color_paper_hint": "Kleur als de ophaaltekst \"Papier\" bevat.",
+    "color_organic": "GFT",
+    "color_organic_hint": "Kleur als de ophaaltekst \"GFT\" bevat.",
+    "color_rest": "Restafval, PMD, keuken- en tuinafval",
+    "color_rest_hint": "Kleur voor Restafval, PMD, Keukenafval en Tuinafval. Andere tekst blijft grijs.",
+    "color_brown": "Bruin",
+    "color_blue": "Blauw",
+    "color_green": "Groen",
+    "color_orange": "Oranje",
+    "color_yellow": "Geel",
+    "color_red": "Rood",
+    "color_purple": "Paars",
+    "color_grey": "Grijs (geen)"
+  }
+}

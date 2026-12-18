@@ -1,0 +1,40 @@
+{
+  "_meta": { "name": "English" },
+  "screen": {
+    "title": "Waste collection",
+    "choose": "Choose a sensor",
+    "unavailable": "Unavailable",
+    "wrong": "Choose another sensor",
+    "none": "No collection"
+  },
+  "app": {
+    "name": "Waste status",
+    "summary": "The next waste collection as a status tile, with an icon and colour per waste type.",
+    "tile_name": "Next collection",
+    "tile_example": "Tomorrow · Paper",
+    "tint": "Tint the tile",
+    "tint_hint": "The whole tile takes the colour of the waste type. Off: a plain tile with a coloured circle and icon.",
+    "show_type": "Show the waste type",
+    "show_type_hint": "The waste type above the day. Off: only the icon and the day.",
+    "text_size": "Text size",
+    "text_size_hint": "Larger words for a large screen or one read from afar. A long word still steps down to fit.",
+    "size_normal": "Normal",
+    "size_large": "Large",
+    "size_xlarge": "Extra large",
+    "group_colors": "Colours per waste type",
+    "color_paper": "Paper",
+    "color_paper_hint": "Colour when the collection text holds \"Papier\".",
+    "color_organic": "Organic (GFT)",
+    "color_organic_hint": "Colour when the collection text holds \"GFT\".",
+    "color_rest": "Residual, PMD, kitchen and garden waste",
+    "color_rest_hint": "Colour for Restafval, PMD, Keukenafval and Tuinafval. Any other text stays grey.",
+    "color_brown": "Brown",
+    "color_blue": "Blue",
+    "color_green": "Green",
+    "color_orange": "Orange",
+    "color_yellow": "Yellow",
+    "color_red": "Red",
+    "color_purple": "Purple",
+    "color_grey": "Grey (none)"
+  }
+}
