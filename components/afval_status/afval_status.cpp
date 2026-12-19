@@ -312,6 +312,10 @@ class NextTile : public tessera::Tile {
       place(label, 0, 0, 1, 1);
       lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
     }
+    // A text wider than its label rolls by instead of ending in dots (plugin API 0.30).
+    if (show_name_) ui::marquee(name_);
+    if (show_type_) ui::marquee(type_);
+    ui::marquee(day_);
     paint_now();
   }
 

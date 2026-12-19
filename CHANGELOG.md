@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.11
+- Texts of the tile that are wider than the tile roll by (ui::marquee) instead of ending in dots. Needs plugin API 0.30.
+
 ## 0.1.10
 - The details card has more room between its rows and days, and scrolls when it is taller than the glass.
 - The tile says "In 2 days (Mon 21 Dec)" instead of the bare date.

@@ -2,9 +2,9 @@
 # It reads the sensor of the Afvalbeheer integration, such as sensor.limburg_net_eerstvolgende. A tap opens a card with
 # the coming collections, asked of the waste calendar. Every field is explained in docs/MANIFEST.md of tessera-plugins.
 id: afval_status
-version: 0.1.10
-# 0.26: the card's own colour (ui::set_card_color), options in a group.
-api: "0.26"
+version: 0.1.11
+# 0.30: ui::marquee (a rolling line). 0.26: the card's own colour (ui::set_card_color), options in a group.
+api: "0.30"
 icon: recycle
 maintainer: AndyVRD
 license: MIT
