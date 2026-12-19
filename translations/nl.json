@@ -11,7 +11,20 @@
     "none": "Geen ophaling",
     "next": "Volgende ophaling",
     "date": "Datum",
-    "type": "Afvalsoort"
+    "type": "Afvalsoort",
+    "this_week": "DEZE WEEK",
+    "upcoming": "VOLGENDE OPHALINGEN",
+    "empty_week": "Geen ophalingen deze week",
+    "empty_upcoming": "Geen volgende ophalingen",
+    "empty_all": "Geen ophalingen beschikbaar",
+    "today": "Vandaag",
+    "tomorrow": "Morgen",
+    "waste_gft": "GFT",
+    "waste_kitchen": "Keukenafval",
+    "waste_pmd": "PMD",
+    "waste_rest": "Restafval",
+    "waste_paper": "Papier",
+    "waste_garden": "Tuinafval"
   },
   "app": {
     "name": "Afvalstatus",
@@ -42,6 +55,13 @@
     "color_red": "Rood",
     "color_purple": "Paars",
     "color_grey": "Grijs (geen)",
-    "card_name": "Ophaaldetails"
+    "card_name": "Ophaaldetails",
+    "group_sensors": "Afvalkalender – sensoren",
+    "sensor_gft": "GFT",
+    "sensor_kitchen": "Keukenafval",
+    "sensor_pmd": "PMD",
+    "sensor_rest": "Restafval",
+    "sensor_paper": "Papier",
+    "sensor_garden": "Tuinafval"
   }
 }

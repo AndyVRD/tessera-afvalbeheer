@@ -11,7 +11,20 @@
     "none": "No collection",
     "next": "Next collection",
     "date": "Date",
-    "type": "Waste type"
+    "type": "Waste type",
+    "this_week": "THIS WEEK",
+    "upcoming": "UPCOMING COLLECTIONS",
+    "empty_week": "No collections this week",
+    "empty_upcoming": "No upcoming collections",
+    "empty_all": "No collections available",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "waste_gft": "Organic waste",
+    "waste_kitchen": "Kitchen waste",
+    "waste_pmd": "PMD",
+    "waste_rest": "Residual waste",
+    "waste_paper": "Paper",
+    "waste_garden": "Garden waste"
   },
   "app": {
     "name": "Waste status",
@@ -42,6 +55,13 @@
     "color_red": "Red",
     "color_purple": "Purple",
     "color_grey": "Grey (none)",
-    "card_name": "Collection details"
+    "card_name": "Collection details",
+    "group_sensors": "Waste calendar – sensors",
+    "sensor_gft": "Organic waste (GFT)",
+    "sensor_kitchen": "Kitchen waste",
+    "sensor_pmd": "PMD",
+    "sensor_rest": "Residual waste",
+    "sensor_paper": "Paper",
+    "sensor_garden": "Garden waste"
   }
 }

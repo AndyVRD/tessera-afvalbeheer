@@ -1,4 +1,5 @@
 #include "afval_status.h"
+#include "esphome/core/time.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -146,6 +147,70 @@ static void inside(lv_obj_t *circle, lv_obj_t *label, int w, int h) {
 // The next collection: its icon in a circle of the waste type's colour, the tile's name, the waste type and the day.
 // Square or tall, the circle above and the words under it; wide, the circle at the left and the words beside it. The
 // whole card takes the colour when the tile says so.
+
+// Date helpers for the collection details dialog.
+static int32_t afval_civil_days(int year, unsigned month, unsigned day) {
+  year -= month <= 2;
+  const int era = (year >= 0 ? year : year - 399) / 400;
+  const unsigned yoe = static_cast<unsigned>(year - era * 400);
+  const unsigned doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+  return era * 146097 + static_cast<int32_t>(
+      yoe * 365 + yoe / 4 - yoe / 100 + doy) - 719468;
+}
+
+static bool afval_today(int32_t *result) {
+  const uint32_t now = tessera::epoch();
+  if (!now || result == nullptr) return false;
+
+  const ESPTime local = ESPTime::from_epoch_local(now);
+  if (local.year < 2000 || local.month < 1 || local.month > 12 ||
+      local.day_of_month < 1 || local.day_of_month > 31) return false;
+
+  *result = afval_civil_days(local.year, local.month, local.day_of_month);
+  return true;
+}
+
+static bool afval_parse_date(const char *value, int32_t today, int32_t *result) {
+  if (value == nullptr || result == nullptr) return false;
+
+  int year = 0, month = 0, day = 0, consumed = 0;
+  bool has_year = false;
+
+  if (sscanf(value, "%4d-%2d-%2d%n", &year, &month, &day, &consumed) == 3 &&
+      value[consumed] == '\0' && consumed == 10) {
+    has_year = true;
+  } else {
+    consumed = 0;
+    if (sscanf(value, "%2d-%2d%n", &day, &month, &consumed) != 2 ||
+        value[consumed] != '\0' || consumed != 5) return false;
+
+    const uint32_t now = tessera::epoch();
+    if (!now) return false;
+    const ESPTime local = ESPTime::from_epoch_local(now);
+    if (local.year < 2000) return false;
+    year = local.year;
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+
+  const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+  const int month_days[] = {31, leap ? 29 : 28, 31, 30, 31, 30,
+                            31, 31, 30, 31, 30, 31};
+  if (day > month_days[month - 1]) return false;
+
+  int32_t candidate = afval_civil_days(year, month, day);
+
+  if (!has_year && candidate < today) {
+    ++year;
+    const bool next_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    if (month == 2 && day == 29 && !next_leap) return false;
+    candidate = afval_civil_days(year, month, day);
+  }
+
+  *result = candidate;
+  return true;
+}
+
 class NextTile : public tessera::Tile {
  public:
   explicit NextTile(AfvalStatus *plugin) : plugin_(plugin) {}
@@ -360,177 +425,405 @@ class AfvalCard : public tessera::Card {
   void open(const tessera::CardContext &c) override {
     width_ = c.width;
     height_ = c.height;
-    color_paper_ = static_cast<Color>(plugin_->look_paper);
-    color_organic_ = static_cast<Color>(plugin_->look_organic);
-    color_rest_ = static_cast<Color>(plugin_->look_rest);
-
-    pad_ = ui::px(16);
+    pad_ = ui::px(14);
     inner_ = std::max(1, width_ - 2 * pad_);
-    gap_ = ui::px(10);
-    day_h_ = ui::line_height(Font::HEADLINE);
-    cap_h_ = ui::line_height(Font::BODY);
-    pill_h_ = ui::line_height(Font::BODY_LARGE) + ui::px(14);
-    row_h_ = ui::line_height(Font::BODY_LARGE) + ui::px(18);
-    const int min_dia = ui::mm(12);
-    dia_ = ui::mm(24);
-    show_rows_ = true;
-    show_pill_ = true;
-    auto total = [this]() {
-      return dia_ + gap_ + day_h_ + cap_h_ + (show_pill_ ? gap_ + pill_h_ : 0) +
-             (show_rows_ ? 2 * gap_ + 1 + 2 * row_h_ : 0);
-    };
-    if (total() > height_) show_rows_ = false;
-    if (total() > height_) dia_ = std::max(min_dia, dia_ - (total() - height_));
-    if (total() > height_) show_pill_ = false;
-    if (total() > height_) dia_ = std::max(min_dia, dia_ - (total() - height_));
-    const int icon_pad = ui::px(16);
-    const Font icon_font = dia_ >= ui::line_height(Font::ICON) + icon_pad ? Font::ICON : Font::ICON_SMALL;
 
-    int y = std::max(0, (height_ - total()) / 2);
-    circle_ = ui::block(c.parent, theme::TRACK);
-    lv_obj_set_style_radius(circle_, LV_RADIUS_CIRCLE, 0);
-    place(circle_, (width_ - dia_) / 2, y, dia_, dia_);
-    icon_ = ui::label(circle_, icon_font, theme::INK);
-    lv_obj_set_style_text_align(icon_, LV_TEXT_ALIGN_CENTER, 0);
-    inside(circle_, icon_, dia_, ui::line_height(icon_font));
-    lv_obj_set_style_transform_pivot_x(icon_, dia_ / 2, 0);
-    lv_obj_set_style_transform_pivot_y(icon_, ui::line_height(icon_font) / 2, 0);
-    lv_obj_set_style_transform_zoom(icon_, 384, 0);
-    y += dia_ + gap_;
+    // An opaque card surface and a vertical scroll area.
+    lv_obj_set_style_bg_opa(c.parent, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(c.parent, ui::color(theme::CARD), 0);
+    lv_obj_add_flag(c.parent, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(c.parent, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(c.parent, LV_SCROLLBAR_MODE_OFF);
 
-    day_ = ui::label(c.parent, Font::HEADLINE, theme::INK);
-    lv_obj_set_style_text_align(day_, LV_TEXT_ALIGN_CENTER, 0);
-    place(day_, pad_, y, inner_, day_h_);
-    y += day_h_;
-    cap_ = ui::label(c.parent, Font::BODY, theme::MUTED);
-    lv_obj_set_style_text_align(cap_, LV_TEXT_ALIGN_CENTER, 0);
-    place(cap_, pad_, y, inner_, cap_h_);
-    y += cap_h_;
+    section_week_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
+    section_upcoming_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
+    empty_week_ = ui::label(c.parent, Font::BODY, theme::MUTED);
+    empty_upcoming_ = ui::label(c.parent, Font::BODY, theme::MUTED);
+    empty_all_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
 
-    pill_ = ui::block(c.parent, theme::TRACK);
-    lv_obj_set_style_radius(pill_, LV_RADIUS_CIRCLE, 0);
-    pill_text_ = ui::label(pill_, Font::BODY_LARGE, theme::INK);
-    lv_obj_set_style_text_align(pill_text_, LV_TEXT_ALIGN_CENTER, 0);
-    pill_y_ = y + gap_;
-    y = pill_y_ + pill_h_;
-    if (!show_pill_) {
-      place(pill_, 0, 0, 1, 1);
-      lv_obj_add_flag(pill_, LV_OBJ_FLAG_HIDDEN);
-      y = pill_y_ - gap_;
+    ui::set_text(section_week_, plugin_->text("this_week"));
+    ui::set_text(section_upcoming_, plugin_->text("upcoming"));
+    ui::set_text(empty_week_, plugin_->text("empty_week"));
+    ui::set_text(empty_upcoming_, plugin_->text("empty_upcoming"));
+    ui::set_text(empty_all_, plugin_->text("empty_all"));
+
+    ui::set_color(section_week_, theme::MUTED);
+    ui::set_color(section_upcoming_, theme::MUTED);
+
+    for (int i = 0; i < MAX_ITEMS; ++i) {
+      rows_[i].icon = ui::label(c.parent, Font::ICON, theme::INK);
+      rows_[i].date = ui::label(c.parent, Font::BODY_LARGE, theme::INK);
+      rows_[i].relative = ui::label(c.parent, Font::BODY, theme::MUTED);
+      rows_[i].name = ui::label(c.parent, Font::BODY_LARGE, theme::INK);
+      lv_obj_set_style_text_align(rows_[i].relative, LV_TEXT_ALIGN_RIGHT, 0);
     }
 
-    rule_ = ui::block(c.parent, theme::TRACK);
-    lv_obj_set_style_radius(rule_, 0, 0);
-    date_key_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
-    date_val_ = ui::label(c.parent, Font::TITLE, theme::INK);
-    type_key_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
-    type_val_ = ui::label(c.parent, Font::TITLE, theme::INK);
-    lv_obj_set_style_text_align(date_val_, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_style_text_align(type_val_, LV_TEXT_ALIGN_RIGHT, 0);
-    ui::set_text(date_key_, plugin_->text("date"));
-    ui::set_text(type_key_, plugin_->text("type"));
-    ui::set_text(cap_, plugin_->text("next"));
-    key_w_ = std::max(ui::text_width(plugin_->text("date"), Font::BODY_LARGE),
-                      ui::text_width(plugin_->text("type"), Font::BODY_LARGE)) + ui::px(16);
-    if (show_rows_) {
-      const int ry = y + gap_;
-      place(rule_, pad_, ry, inner_, 1);
-      const int r1 = ry + 1 + gap_;
-      const int r2 = r1 + row_h_;
-      const int key_h = ui::line_height(Font::BODY_LARGE), val_h = ui::line_height(Font::TITLE);
-      place(date_key_, pad_, r1 + (row_h_ - key_h) / 2, key_w_, key_h);
-      place(date_val_, pad_ + key_w_, r1 + (row_h_ - val_h) / 2, inner_ - key_w_, val_h);
-      place(type_key_, pad_, r2 + (row_h_ - key_h) / 2, key_w_, key_h);
-      place(type_val_, pad_ + key_w_, r2 + (row_h_ - val_h) / 2, inner_ - key_w_, val_h);
-    } else {
-      for (lv_obj_t *o : {rule_, date_key_, date_val_, type_key_, type_val_}) {
-        place(o, 0, 0, 1, 1);
-        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-      }
-    }
     paint_now();
   }
 
   void on_state(JsonObjectConst data) override {
-    snprintf(state_text_, sizeof state_text_, "%s", data["state"] | "");
-    have_state_ = !data["state"].isNull();
-    JsonObjectConst a = data["attributes"];
-    snprintf(day_text_, sizeof day_text_, "%s", a["day"] | "");
-    snprintf(types_text_, sizeof types_text_, "%s", a["types"] | "");
+    count_ = 0;
     wrong_ = strcmp(data["wait"] | "", "wrong_entity") == 0;
+
+    int32_t today = 0;
+    have_today_ = afval_today(&today);
+    today_ = today;
+
+    if (!have_today_) {
+      paint_now();
+      return;
+    }
+
+    // The main sensor can contain more than one waste type.
+    JsonObjectConst attributes = data["attributes"];
+    const char *main_day = attributes["day"] | data["state"] | "";
+    const char *main_types = attributes["types"] | "";
+
+    if (!wrong_ && main_day[0] && main_types[0] &&
+        strcmp(data["state"] | "", "unavailable") != 0 &&
+        strcmp(data["state"] | "", "unknown") != 0) {
+      int32_t date = 0;
+      if (afval_parse_date(main_day, today_, &date)) {
+        add_main_types(main_types, date);
+      }
+    }
+
+    // The six independently selected Home Assistant sensors.
+    JsonObjectConst entities = data["entities"];
+
+    add_sensor(entities, "sensor_gft", "waste_gft",
+               Color::GREEN, ICON_ORGANIC);
+    add_sensor(entities, "sensor_kitchen", "waste_kitchen",
+               Color::GREEN, ICON_ORGANIC);
+    add_sensor(entities, "sensor_pmd", "waste_pmd",
+               Color::BLUE, ICON_PAPER);
+    add_sensor(entities, "sensor_rest", "waste_rest",
+               Color::YELLOW, ICON_REST);
+    add_sensor(entities, "sensor_paper", "waste_paper",
+               Color::BROWN, ICON_PAPER);
+    add_sensor(entities, "sensor_garden", "waste_garden",
+               Color::GREEN, ICON_ORGANIC);
+
+    std::sort(items_, items_ + count_,
+              [](const Item &a, const Item &b) {
+                if (a.date != b.date) return a.date < b.date;
+                return strcmp(a.name, b.name) < 0;
+              });
+
     paint_now();
   }
 
-  void on_theme() override { paint_now(); }
-
- private:
-  void paint_now() {
-    const std::string s = state_text_;
-    const bool known = have_state_ && !wrong_ && s != "unavailable" && s != "unknown" && !s.empty();
-    const char *day = day_text_[0] ? day_text_ : state_text_;
-    const bool has_types = types_text_[0];
-
-    Color color = Color::GREY;
-    uint32_t icon = ICON_REST;
-    if (known && has_types) {
-      switch (classify(types_text_)) {
-        case Waste::PAPER: color = color_paper_; icon = ICON_PAPER; break;
-        case Waste::ORGANIC: color = color_organic_; icon = ICON_ORGANIC; break;
-        case Waste::REST: color = color_rest_; icon = ICON_REST; break;
-        default: break;
-      }
-    }
-    // The disc and the pill wear the colour the tile's card has: the screen's own card colour for it, as the card's
-    // surface, so the dialog and the tile look like one thing.
-    const bool colored = color != Color::GREY;
-    const lv_color_t fill = colored ? ui::card_color(card_of(color)) : ui::color(theme::TRACK);
-    lv_obj_set_style_bg_color(circle_, fill, 0);
-    set_bg_opa(circle_, LV_OPA_COVER);
-    if (colored) {
-      paint(icon_, color, false);
-    } else {
-      ui::set_color(icon_, theme::MUTED);
-    }
-    ui::set_text(icon_, ui::icon(icon));
-
-    ui::set_text(day_, known ? day : plugin_->text(wrong_ ? "wrong" : have_state_ ? "unavailable" : "choose"));
-    ui::set_font(day_, fitting(known ? day : plugin_->text("unavailable"), inner_, Font::HEADLINE, Font::BODY_LARGE));
-    ui::set_color(day_, known ? theme::INK : theme::MUTED);
-    ui::set_text(cap_, known ? plugin_->text("next") : "");
-
-    const char *type_shown = known && has_types ? types_text_ : plugin_->text("none");
-    if (show_pill_) {
-      const bool pill_on = known && has_types;
-      if (pill_on) lv_obj_remove_flag(pill_, LV_OBJ_FLAG_HIDDEN);
-      else lv_obj_add_flag(pill_, LV_OBJ_FLAG_HIDDEN);
-      const Font pf = fitting(type_shown, inner_ - ui::px(28), Font::BODY_LARGE, Font::BODY);
-      ui::set_font(pill_text_, pf);
-      ui::set_text(pill_text_, type_shown);
-      const int pw = std::min(inner_, ui::text_width(type_shown, pf) + ui::px(28));
-      place(pill_, (width_ - pw) / 2, pill_y_, pw, pill_h_);
-      inside(pill_, pill_text_, pw, ui::line_height(pf));
-      lv_obj_set_style_bg_color(pill_, fill, 0);
-      set_bg_opa(pill_, LV_OPA_COVER);
-      ui::set_color(pill_text_, colored ? theme::INK : theme::MUTED);
-    }
-    if (show_rows_) {
-      const int room = inner_ - key_w_;
-      ui::set_font(date_val_, fitting(known ? day : "-", room, Font::TITLE, Font::BODY));
-      ui::set_text(date_val_, known ? day : "-");
-      ui::set_font(type_val_, fitting(type_shown, room, Font::TITLE, Font::BODY));
-      ui::set_text(type_val_, known ? type_shown : "-");
-      lv_obj_set_style_bg_color(rule_, ui::color(theme::TRACK), 0);
+  void on_tick(uint32_t epoch) override {
+    int32_t today = 0;
+    if (afval_today(&today) && today != today_) {
+      today_ = today;
+      paint_now();
     }
   }
 
+  void on_theme() override {
+    paint_now();
+  }
+
+ private:
+  static constexpr int MAX_ITEMS = 12;
+
+  struct Item {
+    int32_t date = 0;
+    Color color = Color::GREY;
+    uint32_t icon = ICON_REST;
+    char name[40]{};
+  };
+
+  struct Row {
+    lv_obj_t *icon = nullptr;
+    lv_obj_t *date = nullptr;
+    lv_obj_t *relative = nullptr;
+    lv_obj_t *name = nullptr;
+  };
+
+  void add_item(int32_t date, const char *name, Color color,
+                uint32_t icon) {
+    if (date < today_ || !name || !name[0]) return;
+
+    for (int i = 0; i < count_; ++i) {
+      if (items_[i].date == date &&
+          strcmp(items_[i].name, name) == 0) return;
+    }
+
+    if (count_ >= MAX_ITEMS) return;
+
+    Item &item = items_[count_++];
+    item.date = date;
+    item.color = color;
+    item.icon = icon;
+    snprintf(item.name, sizeof(item.name), "%s", name);
+  }
+
+  void add_main_types(const char *types, int32_t date) {
+    const std::string t = lower(types);
+    bool matched = false;
+
+    if (t.find("papier") != std::string::npos) {
+      add_item(date, plugin_->text("waste_paper"),
+               Color::BROWN, ICON_PAPER);
+      matched = true;
+    }
+    if (t.find("gft") != std::string::npos) {
+      add_item(date, plugin_->text("waste_gft"),
+               Color::GREEN, ICON_ORGANIC);
+      matched = true;
+    }
+    if (t.find("keukenafval") != std::string::npos) {
+      add_item(date, plugin_->text("waste_kitchen"),
+               Color::GREEN, ICON_ORGANIC);
+      matched = true;
+    }
+    if (t.find("tuinafval") != std::string::npos) {
+      add_item(date, plugin_->text("waste_garden"),
+               Color::GREEN, ICON_ORGANIC);
+      matched = true;
+    }
+    if (t.find("pmd") != std::string::npos) {
+      add_item(date, plugin_->text("waste_pmd"),
+               Color::BLUE, ICON_PAPER);
+      matched = true;
+    }
+    if (t.find("restafval") != std::string::npos) {
+      add_item(date, plugin_->text("waste_rest"),
+               Color::YELLOW, ICON_REST);
+      matched = true;
+    }
+
+    if (!matched) {
+      Color color = Color::GREY;
+      uint32_t icon = ICON_REST;
+      switch (classify(types)) {
+        case Waste::PAPER: color = Color::BROWN; icon = ICON_PAPER; break;
+        case Waste::ORGANIC: color = Color::GREEN; icon = ICON_ORGANIC; break;
+        case Waste::REST: color = Color::YELLOW; icon = ICON_REST; break;
+        default: break;
+      }
+      add_item(date, types, color, icon);
+    }
+  }
+
+  void add_sensor(JsonObjectConst entities, const char *option,
+                  const char *translation, Color color, uint32_t icon) {
+    JsonObjectConst entity = entities[option];
+    if (entity.isNull()) return;
+
+    const char *state = entity["state"] | "";
+    if (!state[0] || strcmp(state, "unknown") == 0 ||
+        strcmp(state, "unavailable") == 0) return;
+
+    int32_t date = 0;
+    if (!afval_parse_date(state, today_, &date)) return;
+
+    add_item(date, plugin_->text(translation), color, icon);
+  }
+
+  void hide(lv_obj_t *obj) {
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    place(obj, 0, 0, 1, 1);
+  }
+
+  void show(lv_obj_t *obj) {
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+  }
+
+  void paint_now() {
+    if (!section_week_) return;
+
+    const int32_t weekday = ((today_ + 3) % 7 + 7) % 7;
+    const int32_t week_end = today_ + (6 - weekday);
+
+    int y = ui::px(8);
+    const int section_h = ui::line_height(Font::BODY_LARGE) + ui::px(12);
+    const int row_h = ui::px(48);
+    const int icon_w = ui::px(38);
+    const int date_w = ui::px(105);
+    const int relative_w = ui::px(90);
+
+    int week_count = 0;
+    int upcoming_count = 0;
+    for (int i = 0; i < count_; ++i) {
+      if (items_[i].date <= week_end) ++week_count;
+      else ++upcoming_count;
+    }
+
+    if (!have_today_) {
+      ui::set_text(empty_all_, plugin_->text("unavailable"));
+      show(empty_all_);
+      place(empty_all_, pad_, y, inner_, section_h);
+      y += section_h;
+    } else {
+      hide(empty_all_);
+
+      if (week_count > 0) {
+        show(section_week_);
+        place(section_week_, pad_, y, inner_, section_h);
+        y += section_h;
+      } else {
+        hide(section_week_);
+      }
+
+      if (week_count == 0) {
+        show(empty_week_);
+        place(empty_week_, pad_, y, inner_, section_h);
+        y += section_h;
+      } else {
+        hide(empty_week_);
+      }
+
+      int previous_date = INT32_MIN;
+      for (int i = 0; i < count_; ++i) {
+        const Item &item = items_[i];
+        if (item.date > week_end) continue;
+
+        Row &row = rows_[i];
+        const bool first = item.date != previous_date;
+
+        if (first) {
+          const uint32_t stamp =
+              static_cast<uint32_t>(item.date) * 86400u + 43200u;
+          const std::string date_text = tessera::date_text(stamp);
+          const int days = item.date - today_;
+          const std::string relative =
+              days == 0 ? plugin_->text("today") :
+              days == 1 ? plugin_->text("tomorrow") :
+              tessera::days_text(days);
+
+          ui::set_text(row.date, date_text.c_str());
+          ui::set_text(row.relative, relative.c_str());
+          show(row.date);
+          show(row.relative);
+          place(row.date, pad_, y, date_w, ui::line_height(Font::BODY_LARGE));
+          place(row.relative, width_ - pad_ - relative_w, y,
+                relative_w, ui::line_height(Font::BODY));
+          previous_date = item.date;
+        } else {
+          hide(row.date);
+          hide(row.relative);
+        }
+
+        ui::set_text(row.icon, ui::icon(item.icon));
+        paint(row.icon, item.color, false);
+        ui::set_text(row.name, item.name);
+        show(row.icon);
+        show(row.name);
+
+        place(row.icon, pad_, y + ui::px(19), icon_w, ui::line_height(Font::ICON));
+        place(row.name, pad_ + icon_w, y + ui::px(19),
+              inner_ - icon_w, ui::line_height(Font::BODY_LARGE));
+
+        y += row_h;
+      }
+
+      if (true) {
+        y += ui::px(8);
+        show(section_upcoming_);
+        place(section_upcoming_, pad_, y, inner_, section_h);
+        y += section_h;
+      } else {
+        hide(section_upcoming_);
+      }
+
+      if (upcoming_count == 0) {
+        show(empty_upcoming_);
+        place(empty_upcoming_, pad_, y, inner_, section_h);
+        y += section_h;
+      } else {
+        hide(empty_upcoming_);
+      }
+
+      previous_date = INT32_MIN;
+      for (int i = 0; i < count_; ++i) {
+        const Item &item = items_[i];
+        if (item.date <= week_end) continue;
+
+        Row &row = rows_[i];
+        const bool first = item.date != previous_date;
+
+        if (first) {
+          const uint32_t stamp =
+              static_cast<uint32_t>(item.date) * 86400u + 43200u;
+          const std::string date_text = tessera::date_text(stamp);
+          const int days = item.date - today_;
+          const std::string relative =
+              days == 0 ? plugin_->text("today") :
+              days == 1 ? plugin_->text("tomorrow") :
+              tessera::days_text(days);
+
+          ui::set_text(row.date, date_text.c_str());
+          ui::set_text(row.relative, relative.c_str());
+          show(row.date);
+          show(row.relative);
+          place(row.date, pad_, y, date_w, ui::line_height(Font::BODY_LARGE));
+          place(row.relative, width_ - pad_ - relative_w, y,
+                relative_w, ui::line_height(Font::BODY));
+          previous_date = item.date;
+        } else {
+          hide(row.date);
+          hide(row.relative);
+        }
+
+        ui::set_text(row.icon, ui::icon(item.icon));
+        paint(row.icon, item.color, false);
+        ui::set_text(row.name, item.name);
+        show(row.icon);
+        show(row.name);
+
+        place(row.icon, pad_, y + ui::px(19), icon_w, ui::line_height(Font::ICON));
+        place(row.name, pad_ + icon_w, y + ui::px(19),
+              inner_ - icon_w, ui::line_height(Font::BODY_LARGE));
+
+        y += row_h;
+      }
+
+      if (count_ == 0) {
+        show(empty_week_);
+        place(empty_week_, pad_, y, inner_, section_h);
+      }
+    }
+
+    for (int i = count_; i < MAX_ITEMS; ++i) {
+      hide(rows_[i].icon);
+      hide(rows_[i].date);
+      hide(rows_[i].relative);
+      hide(rows_[i].name);
+    }
+
+    // Give LVGL enough content height to make the list scroll.
+    lv_obj_update_layout(section_week_);
+    lv_obj_set_height(section_week_, section_h);
+    lv_obj_set_height(section_upcoming_, section_h);
+    lv_obj_set_height(empty_week_, section_h);
+    lv_obj_set_height(empty_upcoming_, section_h);
+    lv_obj_set_height(empty_all_, section_h);
+    lv_obj_set_height(rows_[0].name, ui::line_height(Font::BODY_LARGE));
+    lv_obj_set_scrollbar_mode(
+        lv_obj_get_parent(section_week_), LV_SCROLLBAR_MODE_OFF);
+  }
+
   AfvalStatus *plugin_;
-  int width_ = 0, height_ = 0, pad_ = 0, inner_ = 0, gap_ = 0, dia_ = 0, key_w_ = 0, pill_y_ = 0;
-  int day_h_ = 0, cap_h_ = 0, pill_h_ = 0, row_h_ = 0;
-  bool show_rows_ = true, show_pill_ = true, have_state_ = false, wrong_ = false;
-  Color color_paper_ = Color::BROWN, color_organic_ = Color::GREEN, color_rest_ = Color::BLUE;
-  char state_text_[64]{}, day_text_[64]{}, types_text_[64]{};
-  lv_obj_t *circle_{}, *icon_{}, *day_{}, *cap_{}, *pill_{}, *pill_text_{}, *rule_{};
-  lv_obj_t *date_key_{}, *date_val_{}, *type_key_{}, *type_val_{};
+  int width_ = 0;
+  int height_ = 0;
+  int pad_ = 0;
+  int inner_ = 0;
+  int count_ = 0;
+  int32_t today_ = 0;
+  bool have_today_ = false;
+  bool wrong_ = false;
+
+  Item items_[MAX_ITEMS]{};
+  Row rows_[MAX_ITEMS]{};
+
+  lv_obj_t *section_week_ = nullptr;
+  lv_obj_t *section_upcoming_ = nullptr;
+  lv_obj_t *empty_week_ = nullptr;
+  lv_obj_t *empty_upcoming_ = nullptr;
+  lv_obj_t *empty_all_ = nullptr;
 };
 
 void AfvalStatus::setup() {

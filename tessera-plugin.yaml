@@ -2,7 +2,7 @@
 # It reads the sensor of the Afvalbeheer integration, such as sensor.limburg_net_eerstvolgende. Every field is
 # explained in docs/MANIFEST.md of tessera-plugins.
 id: afval_status
-version: 0.1.5
+version: 0.1.6
 # 0.26: the card's own colour (ui::set_card_color), options in a group.
 api: "0.26"
 icon: recycle
@@ -50,5 +50,13 @@ tiles:
             { value: purple, label: color_purple }, { value: grey, label: color_grey } ] }
 
 # The details of the next collection, opened by a tap on the tile.
+      # Additional sensors for the collection details dialog.
+      - { id: sensor_gft, kind: entity, domains: [sensor], group: group_sensors, label: sensor_gft }
+      - { id: sensor_kitchen, kind: entity, domains: [sensor], group: group_sensors, label: sensor_kitchen }
+      - { id: sensor_pmd, kind: entity, domains: [sensor], group: group_sensors, label: sensor_pmd }
+      - { id: sensor_rest, kind: entity, domains: [sensor], group: group_sensors, label: sensor_rest }
+      - { id: sensor_paper, kind: entity, domains: [sensor], group: group_sensors, label: sensor_paper }
+      - { id: sensor_garden, kind: entity, domains: [sensor], group: group_sensors, label: sensor_garden }
+
 cards:
   - { id: afval, name: card_name }
