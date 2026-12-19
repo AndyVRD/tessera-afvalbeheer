@@ -675,7 +675,7 @@ class AfvalCard : public tessera::Card {
 
 void AfvalStatus::setup() {
   add_tile("next", [this]() { return new NextTile(this); });
-  add_card("afval", [this]() { return new AfvalCard(this); });
+  add_card("afval", [this]() { return new AfvalCard(this); }, true);
 }
 
 void AfvalStatus::on_message(JsonObjectConst message) {
