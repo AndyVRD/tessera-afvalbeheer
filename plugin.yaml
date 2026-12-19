@@ -1,4 +1,7 @@
-# What a screen gets when it takes this plugin: the component, configured. Tessera includes this file from the screen's
-# <name>.plugins.yaml and adds this plugin's components/ folder as an ESPHome external component. The sensor of each
-# tile is chosen in its inspector and reaches the tile without a build.
+# What a screen gets when it takes this plugin. Tessera includes this file from the screen's <name>.plugins.yaml with
+# CALENDAR filled in (the input chosen when the plugin was added), and adds the components folder beside it.
+defaults:
+  CALENDAR: calendar.afvalbeheer_limburg_net
+
 afval_status:
+  calendar: ${CALENDAR}

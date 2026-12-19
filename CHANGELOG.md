@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.7
+- The details card asks the waste calendar (calendar.get_events) instead of six sensors: THIS WEEK and UPCOMING COLLECTIONS, grouped per day.
+
 ## 0.1.3
 - Add a details card that opens from the next collection tile and shows the collection day and waste types.
 

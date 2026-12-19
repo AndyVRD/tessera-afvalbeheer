@@ -1,8 +1,8 @@
 # The next waste collection as a status tile: its icon and colour follow what goes out (paper, organic, the rest).
-# It reads the sensor of the Afvalbeheer integration, such as sensor.limburg_net_eerstvolgende. Every field is
-# explained in docs/MANIFEST.md of tessera-plugins.
+# It reads the sensor of the Afvalbeheer integration, such as sensor.limburg_net_eerstvolgende. A tap opens a card with
+# the coming collections, asked of the waste calendar. Every field is explained in docs/MANIFEST.md of tessera-plugins.
 id: afval_status
-version: 0.1.6
+version: 0.1.7
 # 0.26: the card's own colour (ui::set_card_color), options in a group.
 api: "0.26"
 icon: recycle
@@ -13,7 +13,14 @@ topics: [home, calendar]
 requires:
   esphome: 2026.6.2
 boards: any
-flash_kb: 10
+flash_kb: 14
+
+permissions:
+  # The card asks for the coming collections of the calendar chosen when the plugin was added.
+  ha_commands: ["call_service:calendar.get_events"]
+
+inputs:
+  - { id: calendar, kind: entity, domains: [calendar], scope: screen, label: input_calendar, hint: input_calendar_hint }
 
 tiles:
   - id: next
@@ -49,14 +56,6 @@ tiles:
             { value: orange, label: color_orange }, { value: yellow, label: color_yellow }, { value: red, label: color_red },
             { value: purple, label: color_purple }, { value: grey, label: color_grey } ] }
 
-# The details of the next collection, opened by a tap on the tile.
-      # Additional sensors for the collection details dialog.
-      - { id: sensor_gft, kind: entity, domains: [sensor], group: group_sensors, label: sensor_gft }
-      - { id: sensor_kitchen, kind: entity, domains: [sensor], group: group_sensors, label: sensor_kitchen }
-      - { id: sensor_pmd, kind: entity, domains: [sensor], group: group_sensors, label: sensor_pmd }
-      - { id: sensor_rest, kind: entity, domains: [sensor], group: group_sensors, label: sensor_rest }
-      - { id: sensor_paper, kind: entity, domains: [sensor], group: group_sensors, label: sensor_paper }
-      - { id: sensor_garden, kind: entity, domains: [sensor], group: group_sensors, label: sensor_garden }
-
+# The coming collections, opened by a tap on the tile.
 cards:
   - { id: afval, name: card_name }

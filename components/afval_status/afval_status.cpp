@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace esphome::afval_status {
 
@@ -142,20 +143,26 @@ static void inside(lv_obj_t *circle, lv_obj_t *label, int w, int h) {
   lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
 }
 
-// ---- The tile -----------------------------------------------------------------------------------------------------
+// ---- Dates --------------------------------------------------------------------------------------------------------
 
-// The next collection: its icon in a circle of the waste type's colour, the tile's name, the waste type and the day.
-// Square or tall, the circle above and the words under it; wide, the circle at the left and the words beside it. The
-// whole card takes the colour when the tile says so.
-
-// Date helpers for the collection details dialog.
 static int32_t afval_civil_days(int year, unsigned month, unsigned day) {
   year -= month <= 2;
   const int era = (year >= 0 ? year : year - 399) / 400;
   const unsigned yoe = static_cast<unsigned>(year - era * 400);
   const unsigned doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
-  return era * 146097 + static_cast<int32_t>(
-      yoe * 365 + yoe / 4 - yoe / 100 + doy) - 719468;
+  return era * 146097 + static_cast<int32_t>(yoe * 365 + yoe / 4 - yoe / 100 + doy) - 719468;
+}
+
+static void afval_civil_from_days(int32_t z, int *year, unsigned *month, unsigned *day) {
+  z += 719468;
+  const int era = (z >= 0 ? z : z - 146096) / 146097;
+  const unsigned doe = static_cast<unsigned>(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  *day = doy - (153 * mp + 2) / 5 + 1;
+  *month = mp < 10 ? mp + 3 : mp - 9;
+  *year = static_cast<int>(yoe) + era * 400 + (*month <= 2 ? 1 : 0);
 }
 
 static bool afval_today(int32_t *result) {
@@ -163,26 +170,27 @@ static bool afval_today(int32_t *result) {
   if (!now || result == nullptr) return false;
 
   const ESPTime local = ESPTime::from_epoch_local(now);
-  if (local.year < 2000 || local.month < 1 || local.month > 12 ||
-      local.day_of_month < 1 || local.day_of_month > 31) return false;
+  if (local.year < 2000 || local.month < 1 || local.month > 12 || local.day_of_month < 1 || local.day_of_month > 31)
+    return false;
 
   *result = afval_civil_days(local.year, local.month, local.day_of_month);
   return true;
 }
 
+// "2026-12-21" (or "21-12") as days since 1970.
 static bool afval_parse_date(const char *value, int32_t today, int32_t *result) {
   if (value == nullptr || result == nullptr) return false;
 
   int year = 0, month = 0, day = 0, consumed = 0;
   bool has_year = false;
 
-  if (sscanf(value, "%4d-%2d-%2d%n", &year, &month, &day, &consumed) == 3 &&
-      value[consumed] == '\0' && consumed == 10) {
+  if (sscanf(value, "%4d-%2d-%2d%n", &year, &month, &day, &consumed) == 3 && value[consumed] == '\0' &&
+      consumed == 10) {
     has_year = true;
   } else {
     consumed = 0;
-    if (sscanf(value, "%2d-%2d%n", &day, &month, &consumed) != 2 ||
-        value[consumed] != '\0' || consumed != 5) return false;
+    if (sscanf(value, "%2d-%2d%n", &day, &month, &consumed) != 2 || value[consumed] != '\0' || consumed != 5)
+      return false;
 
     const uint32_t now = tessera::epoch();
     if (!now) return false;
@@ -194,8 +202,7 @@ static bool afval_parse_date(const char *value, int32_t today, int32_t *result) 
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;
 
   const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-  const int month_days[] = {31, leap ? 29 : 28, 31, 30, 31, 30,
-                            31, 31, 30, 31, 30, 31};
+  const int month_days[] = {31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
   if (day > month_days[month - 1]) return false;
 
   int32_t candidate = afval_civil_days(year, month, day);
@@ -211,6 +218,11 @@ static bool afval_parse_date(const char *value, int32_t today, int32_t *result) 
   return true;
 }
 
+// ---- The tile -----------------------------------------------------------------------------------------------------
+
+// The next collection: its icon in a circle of the waste type's colour, the tile's name, the waste type and the day.
+// Square or tall, the circle above and the words under it; wide, the circle at the left and the words beside it. The
+// whole card takes the colour when the tile says so.
 class NextTile : public tessera::Tile {
  public:
   explicit NextTile(AfvalStatus *plugin) : plugin_(plugin) {}
@@ -315,7 +327,7 @@ class NextTile : public tessera::Tile {
 
   void on_theme() override { paint_now(); }
 
-  // A tap opens the details card, in the colours of this tile.
+  // A tap opens the details card.
   void on_tap() override {
     plugin_->look_paper = static_cast<uint8_t>(color_paper_);
     plugin_->look_organic = static_cast<uint8_t>(color_organic_);
@@ -406,7 +418,8 @@ class NextTile : public tessera::Tile {
   std::string entity_;
   int tile_ = -1;
   int width_ = 0, height_ = 0, dia_ = 0;
-  bool wide_ = false, tint_ = true, show_type_ = true, large_text_ = false, have_state_ = false, wrong_ = false, show_name_ = false;
+  bool wide_ = false, tint_ = true, show_type_ = true, large_text_ = false, have_state_ = false, wrong_ = false,
+       show_name_ = false;
   Color color_paper_ = Color::BROWN, color_organic_ = Color::GREEN, color_rest_ = Color::BLUE;
   Font type_font_ = Font::BODY, day_font_ = Font::TITLE;
   char state_text_[64]{}, day_text_[64]{}, types_text_[64]{}, name_text_[64]{};
@@ -415,420 +428,258 @@ class NextTile : public tessera::Tile {
 
 // ---- The card -----------------------------------------------------------------------------------------------------
 
-// The details of the next collection, opened by a tap on the tile: the waste type's icon in a disc of the colour the tile
-// has, the day large, a pill with the waste type, and the two facts under a line. What does not fit the height goes: the
-// facts first, then the pill.
+// The coming collections of the waste calendar, asked of Home Assistant through the app (calendar.get_events): THIS WEEK
+// and UPCOMING COLLECTIONS, each in a panel, the collections of a day under one heading with how far away it is.
+
+// Colour and icon of a collection, by the words the calendar uses.
+static void look_of(const std::string &name, Color *color, uint32_t *icon) {
+  const std::string t = lower(name.c_str());
+  auto has = [&](const char *word) { return t.find(word) != std::string::npos; };
+  if (has("papier") || has("karton")) {
+    *color = Color::BROWN;
+    *icon = ICON_PAPER;
+  } else if (has("gft") || has("keuken") || has("tuin")) {
+    *color = Color::GREEN;
+    *icon = ICON_ORGANIC;
+  } else if (has("pmd")) {
+    *color = Color::BLUE;
+    *icon = ICON_PAPER;
+  } else if (has("rest")) {
+    *color = Color::YELLOW;
+    *icon = ICON_REST;
+  } else {
+    *color = Color::GREY;
+    *icon = ICON_REST;
+  }
+}
+
 class AfvalCard : public tessera::Card {
  public:
   explicit AfvalCard(AfvalStatus *plugin) : plugin_(plugin) {}
+  ~AfvalCard() override {
+    if (plugin_->open_card_ == this) plugin_->open_card_ = nullptr;
+  }
 
   void open(const tessera::CardContext &c) override {
+    parent_ = c.parent;
     width_ = c.width;
     height_ = c.height;
     pad_ = ui::px(14);
     inner_ = std::max(1, width_ - 2 * pad_);
 
     // An opaque card surface and a vertical scroll area.
-    lv_obj_set_style_bg_opa(c.parent, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(c.parent, ui::color(theme::CARD), 0);
-    lv_obj_add_flag(c.parent, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(c.parent, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(c.parent, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_style_bg_opa(parent_, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(parent_, ui::color(theme::CARD), 0);
+    lv_obj_add_flag(parent_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(parent_, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(parent_, LV_SCROLLBAR_MODE_OFF);
 
-    section_week_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
-    section_upcoming_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
-    empty_week_ = ui::label(c.parent, Font::BODY, theme::MUTED);
-    empty_upcoming_ = ui::label(c.parent, Font::BODY, theme::MUTED);
-    empty_all_ = ui::label(c.parent, Font::BODY_LARGE, theme::MUTED);
+    note_ = ui::label(parent_, Font::BODY_LARGE, theme::MUTED);
+    place(note_, pad_, ui::px(8), inner_, ui::line_height(Font::BODY_LARGE));
+    ui::set_text(note_, plugin_->text("waiting"));
 
-    ui::set_text(section_week_, plugin_->text("this_week"));
-    ui::set_text(section_upcoming_, plugin_->text("upcoming"));
-    ui::set_text(empty_week_, plugin_->text("empty_week"));
-    ui::set_text(empty_upcoming_, plugin_->text("empty_upcoming"));
-    ui::set_text(empty_all_, plugin_->text("empty_all"));
-
-    ui::set_color(section_week_, theme::MUTED);
-    ui::set_color(section_upcoming_, theme::MUTED);
-
-    for (int i = 0; i < MAX_ITEMS; ++i) {
-      rows_[i].icon = ui::label(c.parent, Font::ICON, theme::INK);
-      rows_[i].date = ui::label(c.parent, Font::BODY_LARGE, theme::INK);
-      rows_[i].relative = ui::label(c.parent, Font::BODY, theme::MUTED);
-      rows_[i].name = ui::label(c.parent, Font::BODY_LARGE, theme::INK);
-      lv_obj_set_style_text_align(rows_[i].relative, LV_TEXT_ALIGN_RIGHT, 0);
-    }
-
-    paint_now();
+    plugin_->open_card_ = this;
+    calendar_ = plugin_->calendar();
+    JsonDocument request;
+    request["ask"] = "call_service:calendar.get_events";
+    request["data"]["entity_id"] = calendar_;
+    request["data"]["duration"]["days"] = 28;
+    asked_ = tessera::send(plugin_, request.as<JsonObjectConst>());
+    if (!asked_) ui::set_text(note_, plugin_->text("failed"));
   }
 
-  void on_state(JsonObjectConst data) override {
-    count_ = 0;
-    wrong_ = strcmp(data["wait"] | "", "wrong_entity") == 0;
-
-    int32_t today = 0;
-    have_today_ = afval_today(&today);
-    today_ = today;
-
-    if (!have_today_) {
-      paint_now();
+  // The answer: {"re", "ok", "result": {"calendar.x": {"events": [{"start", "summary"}, ...]}}}.
+  void answer(JsonObjectConst message) {
+    if (built_ || (message["re"] | 0u) != asked_) return;
+    if (!(message["ok"] | false)) {
+      ui::set_text(note_, plugin_->text("failed"));
       return;
     }
+    if (!afval_today(&today_)) {
+      ui::set_text(note_, plugin_->text("unavailable"));
+      return;
+    }
+    built_ = true;
 
-    // The main sensor can contain more than one waste type.
-    JsonObjectConst attributes = data["attributes"];
-    const char *main_day = attributes["day"] | data["state"] | "";
-    const char *main_types = attributes["types"] | "";
-
-    if (!wrong_ && main_day[0] && main_types[0] &&
-        strcmp(data["state"] | "", "unavailable") != 0 &&
-        strcmp(data["state"] | "", "unknown") != 0) {
+    for (JsonObjectConst event : message["result"][calendar_]["events"].as<JsonArrayConst>()) {
+      char day[11];
+      snprintf(day, sizeof day, "%.10s", event["start"] | "");
       int32_t date = 0;
-      if (afval_parse_date(main_day, today_, &date)) {
-        add_main_types(main_types, date);
+      if (!afval_parse_date(day, today_, &date) || date < today_) continue;
+      // One event can hold several types ("PMD, Restafval"): one collection each.
+      const std::string summary = event["summary"] | "";
+      size_t from = 0;
+      while (from <= summary.size()) {
+        const size_t comma = summary.find(',', from);
+        const std::string part = summary.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+        const size_t a = part.find_first_not_of(' ');
+        const size_t b = part.find_last_not_of(' ');
+        if (a != std::string::npos) add(date, part.substr(a, b - a + 1));
+        if (comma == std::string::npos) break;
+        from = comma + 1;
       }
     }
+    std::sort(items_.begin(), items_.end(), [](const Item &x, const Item &y) {
+      if (x.date != y.date) return x.date < y.date;
+      return x.name < y.name;
+    });
 
-    // The six independently selected Home Assistant sensors.
-    JsonObjectConst entities = data["entities"];
-
-    add_sensor(entities, "sensor_gft", "waste_gft",
-               Color::GREEN, ICON_ORGANIC);
-    add_sensor(entities, "sensor_kitchen", "waste_kitchen",
-               Color::GREEN, ICON_ORGANIC);
-    add_sensor(entities, "sensor_pmd", "waste_pmd",
-               Color::BLUE, ICON_PAPER);
-    add_sensor(entities, "sensor_rest", "waste_rest",
-               Color::YELLOW, ICON_REST);
-    add_sensor(entities, "sensor_paper", "waste_paper",
-               Color::BROWN, ICON_PAPER);
-    add_sensor(entities, "sensor_garden", "waste_garden",
-               Color::GREEN, ICON_ORGANIC);
-
-    std::sort(items_, items_ + count_,
-              [](const Item &a, const Item &b) {
-                if (a.date != b.date) return a.date < b.date;
-                return strcmp(a.name, b.name) < 0;
-              });
-
-    paint_now();
-  }
-
-  void on_tick(uint32_t epoch) override {
-    int32_t today = 0;
-    if (afval_today(&today) && today != today_) {
-      today_ = today;
-      paint_now();
-    }
-  }
-
-  void on_theme() override {
-    paint_now();
+    lv_obj_add_flag(note_, LV_OBJ_FLAG_HIDDEN);
+    const int32_t weekday = ((today_ + 3) % 7 + 7) % 7;  // Monday is 0
+    const int32_t week_end = today_ + (6 - weekday);     // the Sunday of this week
+    int y = ui::px(8);
+    y = section("this_week", y);
+    y = render(y, true, week_end) + ui::px(12);
+    y = section("upcoming", y);
+    render(y, false, week_end);
   }
 
  private:
-  static constexpr int MAX_ITEMS = 12;
-
   struct Item {
     int32_t date = 0;
     Color color = Color::GREY;
     uint32_t icon = ICON_REST;
-    char name[40]{};
+    std::string name;
   };
 
-  struct Row {
-    lv_obj_t *icon = nullptr;
-    lv_obj_t *date = nullptr;
-    lv_obj_t *relative = nullptr;
-    lv_obj_t *name = nullptr;
-  };
-
-  void add_item(int32_t date, const char *name, Color color,
-                uint32_t icon) {
-    if (date < today_ || !name || !name[0]) return;
-
-    for (int i = 0; i < count_; ++i) {
-      if (items_[i].date == date &&
-          strcmp(items_[i].name, name) == 0) return;
-    }
-
-    if (count_ >= MAX_ITEMS) return;
-
-    Item &item = items_[count_++];
+  void add(int32_t date, std::string name) {
+    name[0] = static_cast<char>(toupper(static_cast<unsigned char>(name[0])));
+    for (const Item &it : items_)
+      if (it.date == date && it.name == name) return;
+    Item item;
     item.date = date;
-    item.color = color;
-    item.icon = icon;
-    snprintf(item.name, sizeof(item.name), "%s", name);
+    item.name = name;
+    look_of(name, &item.color, &item.icon);
+    items_.push_back(item);
   }
 
-  void add_main_types(const char *types, int32_t date) {
-    const std::string t = lower(types);
-    bool matched = false;
-
-    if (t.find("papier") != std::string::npos) {
-      add_item(date, plugin_->text("waste_paper"),
-               Color::BROWN, ICON_PAPER);
-      matched = true;
-    }
-    if (t.find("gft") != std::string::npos) {
-      add_item(date, plugin_->text("waste_gft"),
-               Color::GREEN, ICON_ORGANIC);
-      matched = true;
-    }
-    if (t.find("keukenafval") != std::string::npos) {
-      add_item(date, plugin_->text("waste_kitchen"),
-               Color::GREEN, ICON_ORGANIC);
-      matched = true;
-    }
-    if (t.find("tuinafval") != std::string::npos) {
-      add_item(date, plugin_->text("waste_garden"),
-               Color::GREEN, ICON_ORGANIC);
-      matched = true;
-    }
-    if (t.find("pmd") != std::string::npos) {
-      add_item(date, plugin_->text("waste_pmd"),
-               Color::BLUE, ICON_PAPER);
-      matched = true;
-    }
-    if (t.find("restafval") != std::string::npos) {
-      add_item(date, plugin_->text("waste_rest"),
-               Color::YELLOW, ICON_REST);
-      matched = true;
-    }
-
-    if (!matched) {
-      Color color = Color::GREY;
-      uint32_t icon = ICON_REST;
-      switch (classify(types)) {
-        case Waste::PAPER: color = Color::BROWN; icon = ICON_PAPER; break;
-        case Waste::ORGANIC: color = Color::GREEN; icon = ICON_ORGANIC; break;
-        case Waste::REST: color = Color::YELLOW; icon = ICON_REST; break;
-        default: break;
-      }
-      add_item(date, types, color, icon);
-    }
+  // "MAANDAG 21 DECEMBER"
+  std::string day_title(int32_t date) const {
+    int year = 0;
+    unsigned month = 0, day = 0;
+    afval_civil_from_days(date, &year, &month, &day);
+    char key[8];
+    snprintf(key, sizeof key, "wd%d", static_cast<int>(((date + 3) % 7 + 7) % 7));
+    const std::string weekday = plugin_->text(key);
+    snprintf(key, sizeof key, "mo%u", month);
+    const std::string month_name = plugin_->text(key);
+    char out[64];
+    snprintf(out, sizeof out, "%s %u %s", weekday.c_str(), day, month_name.c_str());
+    return out;
   }
 
-  void add_sensor(JsonObjectConst entities, const char *option,
-                  const char *translation, Color color, uint32_t icon) {
-    JsonObjectConst entity = entities[option];
-    if (entity.isNull()) return;
-
-    const char *state = entity["state"] | "";
-    if (!state[0] || strcmp(state, "unknown") == 0 ||
-        strcmp(state, "unavailable") == 0) return;
-
-    int32_t date = 0;
-    if (!afval_parse_date(state, today_, &date)) return;
-
-    add_item(date, plugin_->text(translation), color, icon);
+  int section(const char *key, int y) {
+    lv_obj_t *label = ui::label(parent_, Font::BODY, theme::MUTED);
+    place(label, pad_, y + ui::px(4), inner_, ui::line_height(Font::BODY));
+    ui::set_text(label, plugin_->text(key));
+    return y + ui::line_height(Font::BODY) + ui::px(14);
   }
 
-  void hide(lv_obj_t *obj) {
-    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
-    place(obj, 0, 0, 1, 1);
+  void panel(int y, int h) {
+    lv_obj_t *p = ui::block(parent_, theme::TRACK);
+    lv_obj_set_style_radius(p, ui::px(12), 0);
+    set_bg_opa(p, LV_OPA_60);
+    place(p, pad_, y, inner_, h);
   }
 
-  void show(lv_obj_t *obj) {
-    lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+  void divider(int x, int y, int w) {
+    lv_obj_t *line = ui::block(parent_, theme::INK);
+    set_bg_opa(line, LV_OPA_20);
+    place(line, x, y, w, 1);
   }
 
-  void paint_now() {
-    if (!section_week_) return;
+  // One panel: the collections of THIS WEEK (week) or of the weeks after it. Returns the y under the panel.
+  int render(int y, bool week, int32_t week_end) {
+    std::vector<const Item *> list;
+    for (const Item &it : items_)
+      if ((it.date <= week_end) == week) list.push_back(&it);
 
-    const int32_t weekday = ((today_ + 3) % 7 + 7) % 7;
-    const int32_t week_end = today_ + (6 - weekday);
+    const int lh = ui::line_height(Font::BODY_LARGE);
+    const int lh_small = ui::line_height(Font::BODY);
+    const int lh_icon = ui::line_height(Font::ICON_SMALL);
+    const int head_h = lh + ui::px(16);
+    const int row_h = lh + ui::px(24);
+    const int ip = ui::px(12);
+    const int x0 = pad_ + ip;
+    const int iw = inner_ - 2 * ip;
+    const int icon_w = ui::px(36);
+    const int rel_w = ui::px(130);
 
-    int y = ui::px(8);
-    const int section_h = ui::line_height(Font::BODY_LARGE) + ui::px(12);
-    const int row_h = ui::px(48);
-    const int icon_w = ui::px(38);
-    const int date_w = ui::px(105);
-    const int relative_w = ui::px(90);
-
-    int week_count = 0;
-    int upcoming_count = 0;
-    for (int i = 0; i < count_; ++i) {
-      if (items_[i].date <= week_end) ++week_count;
-      else ++upcoming_count;
+    if (list.empty()) {
+      panel(y, row_h);
+      lv_obj_t *text = ui::label(parent_, Font::BODY_LARGE, theme::MUTED);
+      place(text, x0, y + (row_h - lh) / 2, iw, lh);
+      ui::set_text(text, plugin_->text(week ? "empty_week" : "empty_upcoming"));
+      return y + row_h;
     }
 
-    if (!have_today_) {
-      ui::set_text(empty_all_, plugin_->text("unavailable"));
-      show(empty_all_);
-      place(empty_all_, pad_, y, inner_, section_h);
-      y += section_h;
-    } else {
-      hide(empty_all_);
+    int groups = 0;
+    int32_t previous = INT32_MIN;
+    for (const Item *it : list) {
+      if (it->date != previous) ++groups;
+      previous = it->date;
+    }
+    const int h = groups * head_h + static_cast<int>(list.size()) * row_h + ui::px(4);
+    panel(y, h);
 
-      if (week_count > 0) {
-        show(section_week_);
-        place(section_week_, pad_, y, inner_, section_h);
-        y += section_h;
+    int cy = y;
+    previous = INT32_MIN;
+    for (const Item *it : list) {
+      const bool first = it->date != previous;
+      if (first) {
+        if (previous != INT32_MIN) divider(x0, cy, iw);
+        lv_obj_t *title = ui::label(parent_, Font::BODY_LARGE, theme::INK);
+        place(title, x0, cy + (head_h - lh) / 2, iw, lh);
+        ui::set_text(title, day_title(it->date));
+        cy += head_h;
+        previous = it->date;
       } else {
-        hide(section_week_);
+        divider(x0, cy, iw);
       }
 
-      if (week_count == 0) {
-        show(empty_week_);
-        place(empty_week_, pad_, y, inner_, section_h);
-        y += section_h;
-      } else {
-        hide(empty_week_);
+      lv_obj_t *icon = ui::label(parent_, Font::ICON_SMALL, theme::INK);
+      paint(icon, it->color, false);
+      ui::set_text(icon, ui::icon(it->icon));
+      place(icon, x0, cy + (row_h - lh_icon) / 2, icon_w, lh_icon);
+
+      lv_obj_t *name = ui::label(parent_, Font::BODY_LARGE, theme::INK);
+      place(name, x0 + icon_w, cy + (row_h - lh) / 2, iw - icon_w - (first ? rel_w : 0), lh);
+      ui::set_text(name, it->name);
+
+      // How far away, at the right of the first collection of the day.
+      if (first) {
+        const int days = it->date - today_;
+        const std::string relative = days == 0   ? std::string(plugin_->text("today"))
+                                     : days == 1 ? std::string(plugin_->text("tomorrow"))
+                                                 : tessera::days_text(days);
+        lv_obj_t *rel = ui::label(parent_, Font::BODY, theme::MUTED);
+        ui::set_tone(rel, Tone::GOOD, theme::MUTED);
+        lv_obj_set_style_text_align(rel, LV_TEXT_ALIGN_RIGHT, 0);
+        place(rel, x0 + iw - rel_w, cy + (row_h - lh_small) / 2, rel_w, lh_small);
+        ui::set_text(rel, relative);
       }
-
-      int previous_date = INT32_MIN;
-      for (int i = 0; i < count_; ++i) {
-        const Item &item = items_[i];
-        if (item.date > week_end) continue;
-
-        Row &row = rows_[i];
-        const bool first = item.date != previous_date;
-
-        if (first) {
-          const uint32_t stamp =
-              static_cast<uint32_t>(item.date) * 86400u + 43200u;
-          const std::string date_text = tessera::date_text(stamp);
-          const int days = item.date - today_;
-          const std::string relative =
-              days == 0 ? plugin_->text("today") :
-              days == 1 ? plugin_->text("tomorrow") :
-              tessera::days_text(days);
-
-          ui::set_text(row.date, date_text.c_str());
-          ui::set_text(row.relative, relative.c_str());
-          show(row.date);
-          show(row.relative);
-          place(row.date, pad_, y, date_w, ui::line_height(Font::BODY_LARGE));
-          place(row.relative, width_ - pad_ - relative_w, y,
-                relative_w, ui::line_height(Font::BODY));
-          previous_date = item.date;
-        } else {
-          hide(row.date);
-          hide(row.relative);
-        }
-
-        ui::set_text(row.icon, ui::icon(item.icon));
-        paint(row.icon, item.color, false);
-        ui::set_text(row.name, item.name);
-        show(row.icon);
-        show(row.name);
-
-        place(row.icon, pad_, y + ui::px(19), icon_w, ui::line_height(Font::ICON));
-        place(row.name, pad_ + icon_w, y + ui::px(19),
-              inner_ - icon_w, ui::line_height(Font::BODY_LARGE));
-
-        y += row_h;
-      }
-
-      if (true) {
-        y += ui::px(8);
-        show(section_upcoming_);
-        place(section_upcoming_, pad_, y, inner_, section_h);
-        y += section_h;
-      } else {
-        hide(section_upcoming_);
-      }
-
-      if (upcoming_count == 0) {
-        show(empty_upcoming_);
-        place(empty_upcoming_, pad_, y, inner_, section_h);
-        y += section_h;
-      } else {
-        hide(empty_upcoming_);
-      }
-
-      previous_date = INT32_MIN;
-      for (int i = 0; i < count_; ++i) {
-        const Item &item = items_[i];
-        if (item.date <= week_end) continue;
-
-        Row &row = rows_[i];
-        const bool first = item.date != previous_date;
-
-        if (first) {
-          const uint32_t stamp =
-              static_cast<uint32_t>(item.date) * 86400u + 43200u;
-          const std::string date_text = tessera::date_text(stamp);
-          const int days = item.date - today_;
-          const std::string relative =
-              days == 0 ? plugin_->text("today") :
-              days == 1 ? plugin_->text("tomorrow") :
-              tessera::days_text(days);
-
-          ui::set_text(row.date, date_text.c_str());
-          ui::set_text(row.relative, relative.c_str());
-          show(row.date);
-          show(row.relative);
-          place(row.date, pad_, y, date_w, ui::line_height(Font::BODY_LARGE));
-          place(row.relative, width_ - pad_ - relative_w, y,
-                relative_w, ui::line_height(Font::BODY));
-          previous_date = item.date;
-        } else {
-          hide(row.date);
-          hide(row.relative);
-        }
-
-        ui::set_text(row.icon, ui::icon(item.icon));
-        paint(row.icon, item.color, false);
-        ui::set_text(row.name, item.name);
-        show(row.icon);
-        show(row.name);
-
-        place(row.icon, pad_, y + ui::px(19), icon_w, ui::line_height(Font::ICON));
-        place(row.name, pad_ + icon_w, y + ui::px(19),
-              inner_ - icon_w, ui::line_height(Font::BODY_LARGE));
-
-        y += row_h;
-      }
-
-      if (count_ == 0) {
-        show(empty_week_);
-        place(empty_week_, pad_, y, inner_, section_h);
-      }
+      cy += row_h;
     }
-
-    for (int i = count_; i < MAX_ITEMS; ++i) {
-      hide(rows_[i].icon);
-      hide(rows_[i].date);
-      hide(rows_[i].relative);
-      hide(rows_[i].name);
-    }
-
-    // Give LVGL enough content height to make the list scroll.
-    lv_obj_update_layout(section_week_);
-    lv_obj_set_height(section_week_, section_h);
-    lv_obj_set_height(section_upcoming_, section_h);
-    lv_obj_set_height(empty_week_, section_h);
-    lv_obj_set_height(empty_upcoming_, section_h);
-    lv_obj_set_height(empty_all_, section_h);
-    lv_obj_set_height(rows_[0].name, ui::line_height(Font::BODY_LARGE));
-    lv_obj_set_scrollbar_mode(
-        lv_obj_get_parent(section_week_), LV_SCROLLBAR_MODE_OFF);
+    return y + h;
   }
 
   AfvalStatus *plugin_;
-  int width_ = 0;
-  int height_ = 0;
-  int pad_ = 0;
-  int inner_ = 0;
-  int count_ = 0;
+  lv_obj_t *parent_{}, *note_{};
+  int width_ = 0, height_ = 0, pad_ = 0, inner_ = 0;
   int32_t today_ = 0;
-  bool have_today_ = false;
-  bool wrong_ = false;
-
-  Item items_[MAX_ITEMS]{};
-  Row rows_[MAX_ITEMS]{};
-
-  lv_obj_t *section_week_ = nullptr;
-  lv_obj_t *section_upcoming_ = nullptr;
-  lv_obj_t *empty_week_ = nullptr;
-  lv_obj_t *empty_upcoming_ = nullptr;
-  lv_obj_t *empty_all_ = nullptr;
+  uint32_t asked_ = 0;
+  bool built_ = false;
+  std::string calendar_;
+  std::vector<Item> items_;
 };
 
 void AfvalStatus::setup() {
   add_tile("next", [this]() { return new NextTile(this); });
   add_card("afval", [this]() { return new AfvalCard(this); });
+}
+
+void AfvalStatus::on_message(JsonObjectConst message) {
+  if (open_card_) open_card_->answer(message);
 }
 
 }  // namespace esphome::afval_status
