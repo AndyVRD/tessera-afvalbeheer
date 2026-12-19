@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10
+- The details card has more room between its rows and days, and scrolls when it is taller than the glass.
+- The tile says "In 2 days (Mon 21 Dec)" instead of the bare date.
+
 ## 0.1.9
 - The editor's preview of the tile shows its name and the sensor's state.
 

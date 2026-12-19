@@ -327,6 +327,15 @@ class NextTile : public tessera::Tile {
 
   void on_theme() override { paint_now(); }
 
+  // "Over 2 dagen" changes at midnight: paint again when the day turns.
+  void on_tick(uint32_t) override {
+    int32_t today = 0;
+    if (afval_today(&today) && today != last_today_) {
+      last_today_ = today;
+      paint_now();
+    }
+  }
+
   // A tap opens the details card.
   void on_tap() override {
     plugin_->look_paper = static_cast<uint8_t>(color_paper_);
@@ -406,7 +415,17 @@ class NextTile : public tessera::Tile {
       ui::set_text(type_, has_types ? types_text_ : plugin_->text("none"));
     }
     char day_display[128];
-    snprintf(day_display, sizeof(day_display), "%s %s", plugin_->text("next_collection"), day);
+    int32_t today = 0, date = 0;
+    if (afval_today(&today) && afval_parse_date(day, today, &date) && date >= today) {
+      const int days = date - today;
+      const std::string when = days == 0   ? std::string(plugin_->text("today"))
+                               : days == 1 ? std::string(plugin_->text("tomorrow"))
+                                           : tessera::days_text(days);
+      snprintf(day_display, sizeof(day_display), "%s (%s)", when.c_str(),
+               tessera::date_text(static_cast<uint32_t>(date) * 86400u + 43200u).c_str());
+    } else {
+      snprintf(day_display, sizeof(day_display), "%s %s", plugin_->text("next_collection"), day);
+    }
     ui::set_font(day_, fitting(day_display, text_room(), day_font_, Font::BODY_LARGE));
     ui::set_text(day_, day_display);
   }
@@ -423,6 +442,7 @@ class NextTile : public tessera::Tile {
   Color color_paper_ = Color::BROWN, color_organic_ = Color::GREEN, color_rest_ = Color::BLUE;
   Font type_font_ = Font::BODY, day_font_ = Font::TITLE;
   char state_text_[64]{}, day_text_[64]{}, types_text_[64]{}, name_text_[64]{};
+  int32_t last_today_ = 0;
   lv_obj_t *circle_{}, *icon_{}, *name_{}, *type_{}, *day_{};
 };
 
@@ -529,9 +549,14 @@ class AfvalCard : public tessera::Card {
     const int32_t week_end = today_ + (6 - weekday);     // the Sunday of this week
     int y = ui::px(8);
     y = section("this_week", y);
-    y = render(y, true, week_end) + ui::px(12);
+    y = render(y, true, week_end) + ui::px(20);
     y = section("upcoming", y);
-    render(y, false, week_end);
+    y = render(y, false, week_end);
+    // Room under the last row, so the list scrolls clear of the bottom edge.
+    lv_obj_t *end = ui::block(parent_, theme::CARD);
+    set_bg_opa(end, LV_OPA_TRANSP);
+    inert(end);
+    place(end, pad_, y + ui::px(16), 1, 1);
   }
 
  private:
@@ -572,19 +597,27 @@ class AfvalCard : public tessera::Card {
     lv_obj_t *label = ui::label(parent_, Font::BODY, theme::MUTED);
     place(label, pad_, y + ui::px(4), inner_, ui::line_height(Font::BODY));
     ui::set_text(label, plugin_->text(key));
-    return y + ui::line_height(Font::BODY) + ui::px(14);
+    return y + ui::line_height(Font::BODY) + ui::px(20);
+  }
+
+  // A part that only draws: a finger on it scrolls the list, nothing more.
+  void inert(lv_obj_t *obj) {
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
   }
 
   void panel(int y, int h) {
     lv_obj_t *p = ui::block(parent_, theme::TRACK);
     lv_obj_set_style_radius(p, ui::px(12), 0);
     set_bg_opa(p, LV_OPA_60);
+    inert(p);
     place(p, pad_, y, inner_, h);
   }
 
   void divider(int x, int y, int w) {
     lv_obj_t *line = ui::block(parent_, theme::INK);
     set_bg_opa(line, LV_OPA_20);
+    inert(line);
     place(line, x, y, w, 1);
   }
 
@@ -597,8 +630,10 @@ class AfvalCard : public tessera::Card {
     const int lh = ui::line_height(Font::BODY_LARGE);
     const int lh_small = ui::line_height(Font::BODY);
     const int lh_icon = ui::line_height(Font::ICON_SMALL);
-    const int head_h = lh + ui::px(16);
-    const int row_h = lh + ui::px(24);
+    const int head_h = lh + ui::px(24);
+    const int row_h = lh + ui::px(40);
+    const int group_gap = ui::px(16);
+    const int pad_y = ui::px(10);
     const int ip = ui::px(12);
     const int x0 = pad_ + ip;
     const int iw = inner_ - 2 * ip;
@@ -606,11 +641,12 @@ class AfvalCard : public tessera::Card {
     const int rel_w = ui::px(130);
 
     if (list.empty()) {
-      panel(y, row_h);
+      const int empty_h = lh + ui::px(32);
+      panel(y, empty_h);
       lv_obj_t *text = ui::label(parent_, Font::BODY_LARGE, theme::MUTED);
-      place(text, x0, y + (row_h - lh) / 2, iw, lh);
+      place(text, x0, y + (empty_h - lh) / 2, iw, lh);
       ui::set_text(text, plugin_->text(week ? "empty_week" : "empty_upcoming"));
-      return y + row_h;
+      return y + empty_h;
     }
 
     int groups = 0;
@@ -619,15 +655,20 @@ class AfvalCard : public tessera::Card {
       if (it->date != previous) ++groups;
       previous = it->date;
     }
-    const int h = groups * head_h + static_cast<int>(list.size()) * row_h + ui::px(4);
+    const int h = 2 * pad_y + groups * head_h + (groups - 1) * group_gap + static_cast<int>(list.size()) * row_h;
     panel(y, h);
 
-    int cy = y;
+    int cy = y + pad_y;
     previous = INT32_MIN;
     for (const Item *it : list) {
       const bool first = it->date != previous;
       if (first) {
-        if (previous != INT32_MIN) divider(x0, cy, iw);
+        if (previous != INT32_MIN) {
+          // Between two days: air, a line in the middle of it, air.
+          cy += group_gap / 2;
+          divider(x0, cy, iw);
+          cy += group_gap - group_gap / 2;
+        }
         lv_obj_t *title = ui::label(parent_, Font::BODY_LARGE, theme::INK);
         place(title, x0, cy + (head_h - lh) / 2, iw, lh);
         ui::set_text(title, day_title(it->date));
