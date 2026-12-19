@@ -2,7 +2,7 @@
 # It reads the sensor of the Afvalbeheer integration, such as sensor.limburg_net_eerstvolgende. A tap opens a card with
 # the coming collections, asked of the waste calendar. Every field is explained in docs/MANIFEST.md of tessera-plugins.
 id: afval_status
-version: 0.1.8
+version: 0.1.9
 # 0.26: the card's own colour (ui::set_card_color), options in a group.
 api: "0.26"
 icon: recycle
@@ -30,7 +30,7 @@ tiles:
     # A circle, an icon and two labels.
     memory: 600
     example: tile_example
-    preview: { title: "{types}", value: "{day}" }
+    preview: { title: "{name}", value: "{state}" }
     # The sensor is chosen in the tile's inspector: no build needed to change it.
     domains: [sensor]
     # The integration names its attributes with capitals, which `attributes` does not take: `fields` reads them by path.
